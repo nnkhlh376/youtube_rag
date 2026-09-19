@@ -1,23 +1,96 @@
 # YouTube RAG
 
-Ask questions about a YouTube video's content and get answers with clickable timestamp citations.
+Ask questions about a YouTube video's content and get answers with clickable
+timestamp citations — `[Video Title @ mm:ss]`, linking straight to the moment
+in the video where the answer comes from.
 
 ## Status
 
-🚧 Week 1 — project scaffold in progress.
+🚧 Week 1 — transcript extraction working, cleaning/chunking in progress.
+See [CLAUDE.md](./CLAUDE.md) for the full 6-week plan and current checkpoint.
 
 ## Architecture
 
 _TODO: diagram (Week 6)_
 
+Pipeline (once complete):
+
+```
+YouTube URL → transcript.py → cleaner.py → chunker.py → embedder.py
+    → vectorstore.py (Qdrant) → hybrid.py (BM25 + dense + RRF)
+    → answer.py (claude-sonnet-5) → cited answer with deep-links
+```
+
+## Design decisions (and why)
+
+_Fill in as each piece is built — the "why", not just the "what"._
+
+- **Why bge-m3 instead of OpenAI embeddings?** _TODO (Week 3)_
+- **Why hybrid (BM25 + dense + RRF) instead of dense-only?** _TODO (Week 4)_
+- **Why chunk_size=512 / overlap=12%?** _TODO (Week 2 — notebook comparing 256/512/1024)_
+- **Why reranker is opt-in, not default?** _TODO (Week 4)_
+
+## What didn't work (debugging notes)
+
+_The point of this section is to show the failure, not just the fix._
+
+- **Vietnamese punctuation restoration** — `deepmultilingualpunctuation` is
+  trained mostly on European languages and can silently produce bad sentence
+  breaks for Vietnamese. `cleaner.py` checks restoration confidence and falls
+  back to gap-based sentence splitting (>1.5s silence = sentence boundary)
+  when it's too low. _TODO: add before/after example once Week 2 cleaning is done._
+- _TODO: log other failures as they happen (bad chunks, retrieval misses,
+  hallucinated citations, etc.) — this is more convincing to a reader than a
+  clean success story._
+
 ## Quick start
 
-_TODO: fill in once ingestion pipeline exists (Week 3)_
+_TODO: fill in once the full pipeline exists (Week 5)_
 
-## Results
+```powershell
+# Setup
+cp .env.example .env   # add ANTHROPIC_API_KEY
+uv sync
 
-_TODO: retrieval/answer quality table (Week 6)_
+# Test transcript extraction (Checkpoint W1)
+uv run python -m src.youtube_rag.ingestion.transcript "https://youtube.com/watch?v=..."
+
+# Run tests
+uv run pytest tests/ -v
+
+# Lint
+uv run ruff check src/
+```
+
+## Retrieval comparison
+
+_TODO (Week 4) — table comparing dense-only vs. hybrid (BM25+dense+RRF) vs.
+hybrid+reranker on the eval set below. This is the evidence for the hybrid
+design choice, not just an assertion._
+
+| Method | Recall@1 | Recall@3 | Recall@5 | MRR |
+|---|---|---|---|---|
+| Dense-only | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Hybrid (BM25+dense+RRF) | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Hybrid + reranker | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+
+## Eval results
+
+_TODO (Week 6) — 40-50 Q&A pairs across 3-4 videos. Metrics: Recall@1/3/5,
+MRR, Faithfulness (LLM-as-judge). Link the eval script/dataset here._
+
+## Cost & limits awareness
+
+- Whisper fallback capped at `whisper_max_minutes=15` (CPU inference is slow;
+  longer videos need existing captions).
+- `openai_cost_cap_usd` stops runaway spend if switching embedding provider
+  to OpenAI.
+- _TODO: actual $ cost per video indexed + per query answered, once Week 3-4 are done._
 
 ## Known limitations
 
 _TODO (Week 6)_
+
+## Live demo
+
+_TODO (Week 6) — Hugging Face Spaces or Railway link._
