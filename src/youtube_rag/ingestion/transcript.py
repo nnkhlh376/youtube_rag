@@ -85,13 +85,13 @@ def extract_playlist(
 # ── YouTube captions ──────────────────────────────────────────────────────────
 
 def _from_captions(video_id: str, langs: list[str]) -> list[Segment]:
-    transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
+    transcript_list = YouTubeTranscriptApi().list(video_id)
 
     # manual captions first (have punctuation)
     for lang in langs:
         try:
             t = transcript_list.find_manually_created_transcript([lang])
-            return _to_segments(t.fetch())
+            return _to_segments(t.fetch().to_raw_data())
         except Exception:
             pass
 
@@ -102,7 +102,7 @@ def _from_captions(video_id: str, langs: list[str]) -> list[Segment]:
             logger.info(
                 "Using auto-generated captions (lang=%s) — will need punctuation fix.", lang
             )
-            return _to_segments(t.fetch())
+            return _to_segments(t.fetch().to_raw_data())
         except Exception:
             pass
 
@@ -231,6 +231,11 @@ def _playlist_video_ids(playlist_url: str) -> list[str]:
 
 if __name__ == "__main__":
     import sys
+
+    if sys.stdout.encoding.lower() != "utf-8":
+        # Windows consoles default to a legacy codepage (cp1252/cp850) that
+        # can't encode Vietnamese diacritics or symbols like "♪" — force UTF-8.
+        sys.stdout.reconfigure(encoding="utf-8")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
     if len(sys.argv) < 2:
