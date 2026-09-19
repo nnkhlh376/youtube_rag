@@ -1,0 +1,61 @@
+"""Central settings — every tuneable lives here, nowhere else.
+
+Load order: defaults below → .env file → environment variables.
+All names map 1-to-1 to env vars (uppercase).
+
+Review notes addressed:
+  - LLM pinned to claude-sonnet-5 (not left as "Anthropic API")
+  - whisper_max_minutes=15 hard cap to keep CPU inference sane
+  - openai_cost_cap_usd stops runaway spend if you switch to text-embedding-3-small
+  - reranker is opt-in (use_reranker=False by default; add it in Week 4 Day 3)
+"""
+from __future__ import annotations
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # ── LLM ───────────────────────────────────────────────────────────────────
+    anthropic_api_key: str = ""
+    llm_model: str = "claude-sonnet-5"   # pinned — change only intentionally
+    llm_max_tokens: int = 1024
+
+    # ── Embeddings ────────────────────────────────────────────────────────────
+    # Default: bge-m3 runs locally, free, multilingual (good for Vietnamese).
+    # Switch: set EMBEDDING_PROVIDER=openai in .env to use text-embedding-3-small.
+    embedding_provider: str = "local"
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_batch_size: int = 64
+
+    openai_api_key: str = ""
+    openai_embedding_model: str = "text-embedding-3-small"
+    openai_cost_cap_usd: float = 1.0    # raise ValueError and stop if exceeded
+
+    # ── Whisper ───────────────────────────────────────────────────────────────
+    # CPU inference is ~10-20× real-time for "small".  15-min cap = ~5-10 min wait.
+    # Anything longer: ask the user to upload captions manually.
+    whisper_model_size: str = "small"   # "medium" for better accuracy, slower
+    whisper_max_minutes: float = 15.0
+
+    # ── Qdrant ────────────────────────────────────────────────────────────────
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "youtube_rag"
+
+    # ── Chunking ──────────────────────────────────────────────────────────────
+    chunk_size_tokens: int = 512
+    chunk_overlap_pct: float = 0.12      # 12 % of chunk_size_tokens
+
+    # ── Retrieval ─────────────────────────────────────────────────────────────
+    dense_top_k: int = 50
+    sparse_top_k: int = 50
+    rrf_k: int = 60                      # RRF constant (Week 4 Day 2)
+
+    # Reranker is OFF by default.  Enable in Week 4 Day 3 once RRF works.
+    use_reranker: bool = False
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_top_n: int = 5                # final chunks sent to LLM
+
+
+settings = Settings()
