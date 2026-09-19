@@ -17,8 +17,8 @@ Install the optional model:
 """
 from __future__ import annotations
 
-import re
 import logging
+import re
 
 from src.youtube_rag.ingestion.transcript import Segment
 
@@ -128,7 +128,7 @@ def _gap_based_sentences(segments: list[Segment]) -> list[Segment]:
     current_start = segments[0].start
     current_end = segments[0].end
 
-    for prev, curr in zip(segments, segments[1:]):
+    for prev, curr in zip(segments, segments[1:], strict=False):
         gap = curr.start - prev.end
         if gap >= GAP_THRESHOLD_S:
             # flush current sentence

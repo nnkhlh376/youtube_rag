@@ -99,7 +99,9 @@ def _from_captions(video_id: str, langs: list[str]) -> list[Segment]:
     for lang in langs:
         try:
             t = transcript_list.find_generated_transcript([lang])
-            logger.info("Using auto-generated captions (lang=%s) — will need punctuation fix.", lang)
+            logger.info(
+                "Using auto-generated captions (lang=%s) — will need punctuation fix.", lang
+            )
             return _to_segments(t.fetch())
         except Exception:
             pass
@@ -188,7 +190,11 @@ def _transcribe(audio_path: Path) -> list[Segment]:
         compute_type="int8",
     )
     whisper_segments, info = model.transcribe(str(audio_path), language=None)
-    logger.info("Detected language: %s (%.0f%% confidence).", info.language, info.language_probability * 100)
+    logger.info(
+        "Detected language: %s (%.0f%% confidence).",
+        info.language,
+        info.language_probability * 100,
+    )
 
     return [
         Segment(start=s.start, end=s.end, text=s.text.strip())
