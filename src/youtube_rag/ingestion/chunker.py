@@ -15,7 +15,6 @@ from dataclasses import dataclass
 
 import tiktoken
 
-from src.youtube_rag.config import settings
 from src.youtube_rag.ingestion.transcript import Segment
 
 logger = logging.getLogger(__name__)
