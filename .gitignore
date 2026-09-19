@@ -1,0 +1,27 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Project-specific data
+data/
+*.mp3
+*.wav
+*.m4a
+qdrant_storage/
+eval/results/
+.env
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
