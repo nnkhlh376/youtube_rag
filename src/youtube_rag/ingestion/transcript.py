@@ -41,6 +41,7 @@ class Segment:
 def extract(
     video_url: str,
     lang_priority: list[str] | None = None,
+    whisper_prompt: str | None = None,
 ) -> list[Segment]:
     """Return timestamped segments for *video_url*.
 
@@ -48,6 +49,11 @@ def extract(
       1. Try manually-uploaded captions (best quality).
       2. Try auto-generated captions (no punctuation — cleaner.py fixes this).
       3. Fall back to Whisper if no captions exist at all.
+
+    Args:
+        whisper_prompt: optional domain vocabulary hint (e.g. "RAG, embedding,
+            chunking") passed to Whisper if the Whisper fallback runs. Ignored
+            when captions are found.
 
     Raises:
         ValueError: video exceeds whisper_max_minutes limit.
@@ -62,7 +68,7 @@ def extract(
         return segments
     except (TranscriptsDisabled, NoTranscriptFound):
         logger.info("No captions for %s — running Whisper fallback.", video_id)
-        return _from_whisper(video_url, video_id)
+        return _from_whisper(video_url, video_id, whisper_prompt)
 
 
 def extract_playlist(
@@ -123,12 +129,14 @@ def _to_segments(raw: list[dict]) -> list[Segment]:
 
 # ── Whisper fallback ──────────────────────────────────────────────────────────
 
-def _from_whisper(video_url: str, video_id: str) -> list[Segment]:
+def _from_whisper(
+    video_url: str, video_id: str, prompt: str | None = None
+) -> list[Segment]:
     audio_path = Path(f"/tmp/yt_rag_{video_id}.mp3")
     try:
         _download_audio(video_url, audio_path)
         _assert_duration_ok(audio_path)
-        return _transcribe(audio_path)
+        return _transcribe(audio_path, prompt)
     finally:
         if audio_path.exists():
             audio_path.unlink()
@@ -180,7 +188,7 @@ def _probe_duration(audio_path: Path) -> float:
         return 0.0
 
 
-def _transcribe(audio_path: Path) -> list[Segment]:
+def _transcribe(audio_path: Path, prompt: str | None = None) -> list[Segment]:
     from faster_whisper import WhisperModel  # deferred: ~2 s import
 
     logger.info("Loading Whisper model=%s …", settings.whisper_model_size)
@@ -189,7 +197,12 @@ def _transcribe(audio_path: Path) -> list[Segment]:
         device="cpu",
         compute_type="int8",
     )
-    whisper_segments, info = model.transcribe(str(audio_path), language=None)
+    whisper_segments, info = model.transcribe(
+        str(audio_path),
+        language=None,
+        vad_filter=True,
+        initial_prompt=prompt,
+    )
     logger.info(
         "Detected language: %s (%.0f%% confidence).",
         info.language,
