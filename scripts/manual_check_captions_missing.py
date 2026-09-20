@@ -4,7 +4,7 @@ cap and raise ValueError on purpose.
 
 NOT a pytest test (see manual_check_captions_available.py for why). Run:
 
-    uv run python scripts/manual_check_captions_missing.py
+    uv run python -m scripts.manual_check_captions_missing
 
 I (Claude) could not fill in real video links here with confidence — this
 sandbox has no YouTube access to verify caption status, and guessing IDs
