@@ -87,6 +87,20 @@ MRR, Faithfulness (LLM-as-judge). Link the eval script/dataset here._
   to OpenAI.
 - _TODO: actual $ cost per video indexed + per query answered, once Week 3-4 are done._
 
+## Future work
+
+Ideas parked for after the 6-week plan — not in scope now, kept here so they
+aren't forgotten or accidentally started mid-project:
+
+- **Local file upload as a second input option** (alongside a YouTube URL).
+  Useful for lecture recordings that were never put on YouTube. Main
+  tradeoff: the citation deep-link (`[Title @ mm:ss]` jumping to the exact
+  moment) only works because we have a YouTube `video_id` to build the link
+  from — a locally-uploaded file has nowhere to link to unless we also store
+  the file and build our own seekable player (real scope: storage + player
+  UI, not a small add-on). Cheapest version if this gets picked up: citations
+  for local videos render as plain `[Title @ mm:ss]` text, not clickable.
+
 ## Known limitations
 
 _TODO (Week 6)_
