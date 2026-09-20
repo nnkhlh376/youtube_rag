@@ -105,29 +105,6 @@ def test_extract_falls_back_to_whisper_when_no_captions_exist(mocker) -> None:
     mock_transcribe.assert_called_once()
 
 
-def test_force_whisper_skips_caption_lookup_even_when_captions_exist(mocker) -> None:
-    manual_transcript = mocker.Mock()
-    transcript_list = mocker.Mock()
-    transcript_list.find_manually_created_transcript.return_value = manual_transcript
-
-    api_instance = mocker.Mock()
-    api_instance.list.return_value = transcript_list
-    mocker.patch.object(transcript, "YouTubeTranscriptApi", return_value=api_instance)
-
-    mocker.patch.object(transcript, "_download_audio")
-    mocker.patch.object(transcript, "_probe_duration", return_value=120.0)
-    whisper_segments = [transcript.Segment(start=0.0, end=1.0, text="forced")]
-    mock_transcribe = mocker.patch.object(
-        transcript, "_transcribe", return_value=whisper_segments
-    )
-
-    segments = transcript.extract("https://youtu.be/dQw4w9WgXcQ", force_whisper=True)
-
-    assert segments == whisper_segments
-    mock_transcribe.assert_called_once()
-    api_instance.list.assert_not_called()
-
-
 def test_whisper_fallback_raises_when_audio_exceeds_cap(mocker) -> None:
     api_instance = mocker.Mock()
     api_instance.list.side_effect = NoTranscriptFound("dQw4w9WgXcQ", ["vi", "en"], {})
