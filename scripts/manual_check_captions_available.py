@@ -4,7 +4,7 @@ This is NOT a pytest test — it hits the real YouTube network, which
 tests/test_transcript.py deliberately never does (mocked, network-free).
 Run it by hand, on your own machine, after `git pull` + `uv sync`:
 
-    uv run python scripts/manual_check_captions_available.py
+    uv run python -m scripts.manual_check_captions_available
 
 Expected: every video below prints "OK" with a segment count and doesn't
 fall back to Whisper (check the log line — it should NOT say "running
