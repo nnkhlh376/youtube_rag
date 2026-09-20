@@ -42,6 +42,7 @@ def extract(
     video_url: str,
     lang_priority: list[str] | None = None,
     whisper_prompt: str | None = None,
+    force_whisper: bool = False,
 ) -> list[Segment]:
     """Return timestamped segments for *video_url*.
 
@@ -54,6 +55,10 @@ def extract(
         whisper_prompt: optional domain vocabulary hint (e.g. "RAG, embedding,
             chunking") passed to Whisper if the Whisper fallback runs. Ignored
             when captions are found.
+        force_whisper: skip the caption lookup entirely and go straight to
+            Whisper, even if captions exist. Testing/debugging only — almost
+            every YouTube video has auto-generated captions now, which makes
+            it hard to find a real video that naturally exercises this path.
 
     Raises:
         ValueError: video exceeds whisper_max_minutes limit.
@@ -62,13 +67,15 @@ def extract(
     video_id = _parse_video_id(video_url)
     langs = lang_priority or ["vi", "en"]
 
-    try:
-        segments = _from_captions(video_id, langs)
-        logger.info("Got %d caption segments for %s.", len(segments), video_id)
-        return segments
-    except (TranscriptsDisabled, NoTranscriptFound):
-        logger.info("No captions for %s — running Whisper fallback.", video_id)
-        return _from_whisper(video_url, video_id, whisper_prompt)
+    if not force_whisper:
+        try:
+            segments = _from_captions(video_id, langs)
+            logger.info("Got %d caption segments for %s.", len(segments), video_id)
+            return segments
+        except (TranscriptsDisabled, NoTranscriptFound):
+            logger.info("No captions for %s — running Whisper fallback.", video_id)
+
+    return _from_whisper(video_url, video_id, whisper_prompt)
 
 
 def extract_playlist(
