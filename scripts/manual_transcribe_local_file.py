@@ -10,13 +10,15 @@ video files with an audio track (e.g. .mp4).
 
 Usage:
     uv run python -m scripts.manual_transcribe_local_file "C:/path/to/baigiang.mp4"
+    uv run python -m scripts.manual_transcribe_local_file "C:/path/to/baigiang.mp4" \
+        --prompt "decision tree, cross validation, pipeline, One-Hot Encoding, Baseline"
 
 Note: no length cap here — a long file just takes a long time. The first
 run also downloads the Whisper model (~1 min extra, one-time).
 """
 from __future__ import annotations
 
-import sys
+import argparse
 import time
 from pathlib import Path
 
@@ -24,18 +26,25 @@ from src.youtube_rag.ingestion.transcript import _transcribe
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print('Usage: uv run python -m scripts.manual_transcribe_local_file "path/to/file"')
-        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("audio_path", help="Path to a local audio/video file")
+    parser.add_argument(
+        "--prompt",
+        default=None,
+        help="Optional domain vocabulary hint passed to Whisper's initial_prompt",
+    )
+    args = parser.parse_args()
 
-    audio_path = Path(sys.argv[1])
+    audio_path = Path(args.audio_path)
     if not audio_path.exists():
         print(f"File not found: {audio_path}")
         return
 
     print(f"Transcribing {audio_path} ... (no length cap here — may take a while)")
+    if args.prompt:
+        print(f"Using initial_prompt: {args.prompt!r}")
     start = time.monotonic()
-    segments = _transcribe(audio_path)
+    segments = _transcribe(audio_path, args.prompt)
     elapsed = time.monotonic() - start
 
     for s in segments:
