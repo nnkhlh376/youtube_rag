@@ -24,6 +24,11 @@ dependencies = [
 [project.scripts]
 youtube-rag = "youtube_rag:main"
 
+[project.optional-dependencies]
+punctuation = [
+    "deepmultilingualpunctuation>=1.0.1",
+]
+
 [build-system]
 requires = ["uv_build>=0.12.8,<0.13.0"]
 build-backend = "uv_build"
