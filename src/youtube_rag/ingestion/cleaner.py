@@ -78,17 +78,51 @@ def _restore_punctuation(segments: list[Segment]) -> list[Segment]:
 
 
 def _deep_punctuation(segments: list[Segment]) -> list[Segment]:
-    """TODO (Week 2, Day 1): implement deepmultilingualpunctuation restoration.
+    """Restore punctuation, re-aligned back onto the original timestamps.
 
-    Steps:
-    1. Concatenate all segment texts into one string.
-    2. Run the model to restore punctuation.
-    3. Re-align the punctuated text back to the original segments using
-       character offsets (so timestamps are preserved).
-    4. Call _confidence_check(); if it fails, fall back to _gap_based_sentences().
+    The model only adds punctuation to existing words — it never splits,
+    merges, or drops one — so the punctuated text should have exactly as
+    many words as went in. We use that to map each punctuated word back to
+    the segment it came from by position, rather than by character offset
+    (which breaks the moment punctuation makes the text longer than the
+    original).
     """
-    from deepmultilingualpunctuation import PunctuationModel  # noqa: F401
-    raise NotImplementedError("Implement in Week 2 Day 1")
+    from deepmultilingualpunctuation import PunctuationModel
+
+    word_owner: list[int] = []
+    all_words: list[str] = []
+    for i, seg in enumerate(segments):
+        words = seg.text.split()
+        all_words.extend(words)
+        word_owner.extend([i] * len(words))
+
+    if not all_words:
+        return segments
+
+    model = PunctuationModel()
+    punctuated_words = model.restore_punctuation(" ".join(all_words)).split()
+
+    if len(punctuated_words) != len(all_words):
+        logger.warning(
+            "Punctuation model changed word count (%d -> %d) — cannot "
+            "realign to timestamps. Falling back to gap-based splitting.",
+            len(all_words), len(punctuated_words),
+        )
+        return _gap_based_sentences(segments)
+
+    rebuilt_texts: list[list[str]] = [[] for _ in segments]
+    for owner, word in zip(word_owner, punctuated_words, strict=True):
+        rebuilt_texts[owner].append(word)
+
+    restored = [
+        Segment(start=seg.start, end=seg.end, text=" ".join(words))
+        for seg, words in zip(segments, rebuilt_texts, strict=True)
+    ]
+
+    if not _confidence_check(restored):
+        return _gap_based_sentences(segments)
+
+    return restored
 
 
 def _confidence_check(segments: list[Segment]) -> bool:
