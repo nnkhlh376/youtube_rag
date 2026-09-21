@@ -39,6 +39,32 @@ _The point of this section is to show the failure, not just the fix._
   breaks for Vietnamese. `cleaner.py` checks restoration confidence and falls
   back to gap-based sentence splitting (>1.5s silence = sentence boundary)
   when it's too low. _TODO: add before/after example once Week 2 cleaning is done._
+- **Code-switched (Vietnamese + English) speech breaks Whisper's word
+  recognition, and `initial_prompt` only partially fixes it.** Tested on a
+  real ~9-minute Vietnamese ML presentation recording with no YouTube
+  captions (forced through the Whisper fallback, `small` model). English
+  jargon consistently gets phonetically mangled:
+
+  | Said | Without `initial_prompt` | With `initial_prompt` listing the terms |
+  |---|---|---|
+  | Gini | "genie" / "Chinese" | still wrong — "genie" / "China" / "Ginny" (inconsistent) |
+  | cross validation | "cost validation" | still wrong — "cost validation" / "Rocks With Adhesion" |
+  | One-Hot Encoding | "one heart encoding" | still wrong — unchanged |
+  | pipeline | "next line" / "byline" | still wrong — unchanged |
+  | cost complexity pruning | "cost complexity burning" | still wrong — unchanged |
+  | Test set | "Hetset" | ✅ fixed |
+  | Baseline | "Baylight" / "Biceline" (different every time) | ✅ fixed, consistent throughout |
+
+  Priming Whisper with a comma-separated term list (via `initial_prompt`,
+  see `scripts/manual_transcribe_local_file.py --prompt`) fixed short,
+  frequent words but left rarer/harder-to-pronounce jargon (Gini, cross
+  validation) wrong — and in one run introduced new garbled text that
+  wasn't there without the prompt. This is a known, hard limitation of
+  ASR on code-switched speech, not a bug in this codebase — not worth
+  chasing further given the project's scope. It mainly affects videos
+  with no existing captions (the Whisper fallback is rare in practice)
+  and could hurt retrieval recall later if a query uses the correct term
+  for a word Whisper mangled.
 - _TODO: log other failures as they happen (bad chunks, retrieval misses,
   hallucinated citations, etc.) — this is more convincing to a reader than a
   clean success story._
