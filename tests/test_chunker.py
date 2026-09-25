@@ -67,7 +67,36 @@ def test_chunk_oversized_single_segment_is_not_split(mocker) -> None:
     assert chunks[0].timestamp_end == 9.0
 
 
-def test_chunk_drops_short_tail_chunk_with_real_tokenizer() -> None:
+def test_chunk_keeps_only_chunk_even_if_short_with_real_tokenizer() -> None:
+    # A short video's only window must not be dropped — losing it would mean
+    # the whole video is never indexed, which is worse than one small chunk.
     segments = [Segment(start=0.0, end=1.0, text="hello world")]
 
-    assert chunker.chunk(segments, video_id="vid") == []
+    chunks = chunker.chunk(segments, video_id="vid")
+
+    assert len(chunks) == 1
+    assert chunks[0].text == "hello world"
+
+
+def test_chunk_keeps_small_midstream_window_but_drops_real_tail_residual(mocker) -> None:
+    _mock_word_count_tokenizer(mocker)
+    mocker.patch.object(chunker.settings, "chunk_size_tokens", 6)
+    mocker.patch.object(chunker.settings, "chunk_overlap_pct", 0.5)
+    mocker.patch.object(chunker, "MIN_CHUNK_TOKENS", 3)
+
+    segments = [
+        Segment(start=0.0, end=1.0, text="a b"),  # 2 words, fits
+        # 8 words alone exceeds the window of 6 — forces the first window to
+        # stop early and small, even though it's NOT the end of the video.
+        Segment(start=1.0, end=2.0, text="w1 w2 w3 w4 w5 w6 w7 w8"),
+        Segment(start=2.0, end=3.0, text="z"),  # 1 word — genuine tail residue
+    ]
+
+    chunks = chunker.chunk(segments, video_id="vid")
+
+    # The small first window is kept (more content follows — not a residual).
+    assert chunks[0].text == "a b"
+    # The oversized segment becomes its own chunk, unsplit.
+    assert chunks[1].text == "w1 w2 w3 w4 w5 w6 w7 w8"
+    # The short trailing residue after real chunks already exist is dropped.
+    assert all(c.text != "z" for c in chunks)
