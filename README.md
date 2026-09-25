@@ -27,7 +27,16 @@ _Fill in as each piece is built — the "why", not just the "what"._
 
 - **Why bge-m3 instead of OpenAI embeddings?** _TODO (Week 3)_
 - **Why hybrid (BM25 + dense + RRF) instead of dense-only?** _TODO (Week 4)_
-- **Why chunk_size=512 / overlap=12%?** _TODO (Week 2 — notebook comparing 256/512/1024)_
+- **Why chunk_size=512 / overlap=12%?** Tested 256/512/1024 on a real
+  ~3.5-minute Vietnamese transcript excerpt (`notebooks/chunk_size_comparison.ipynb`):
+  256 tokens (~46s/chunk) tends to cut off mid-idea; 1024 tokens (~124s/chunk)
+  merges multiple distinct points into one chunk, diluting the embedding;
+  512 (~77s/chunk) held together 1-2 related ideas without fragmenting too
+  often. Only a qualitative check on one short sample, not a statistical
+  result — real confirmation needs the Week 6 Recall@k eval. Also found that
+  real tiktoken counts run well above a naive word count for Vietnamese
+  (diacritics split into multiple subword tokens), so token budgets can't be
+  estimated by counting words.
 - **Why reranker is opt-in, not default?** _TODO (Week 4)_
 
 ## What didn't work (debugging notes)

@@ -59,6 +59,15 @@ def chunk(
     tokens) to give the configured overlap. A single segment longer than
     chunk_size_tokens still becomes its own (oversized) chunk rather than
     being cut in half.
+
+    Known tradeoffs of sliding at segment (not token) granularity:
+      - Actual overlap only approximates chunk_overlap_pct — it's rounded to
+        whole segments, so it drifts further from the target with longer or
+        more unevenly-sized segments.
+      - The final chunk takes whatever segments are left after the last full
+        window, so it can overlap heavily with the second-to-last chunk if
+        little content remains — occasional near-duplicate chunks near the
+        end of a video are expected, not a bug to chase.
     """
     if not segments:
         return []
@@ -83,7 +92,13 @@ def chunk(
         window = segments[start:end]
         text = " ".join(s.text for s in window)
 
-        if _token_count(text) >= MIN_CHUNK_TOKENS:
+        # Only drop for being short when this is genuinely a leftover tail
+        # *after* real chunks already exist — never drop a video's only
+        # window just because the whole thing is under MIN_CHUNK_TOKENS,
+        # and never drop a short window that has more segments after it
+        # (that would leave a hole in coverage, not trim a residual).
+        is_leftover_tail = end >= n and chunks
+        if not is_leftover_tail or _token_count(text) >= MIN_CHUNK_TOKENS:
             chunks.append(Chunk(
                 text=text,
                 timestamp_start=window[0].start,
