@@ -8,27 +8,35 @@ trạng thái hiện tại, và kế hoạch 6 tuần. Không tự ý thay đổ
 
 ## Dự án là gì?
 
-RAG assistant cho YouTube: user paste URL video → hệ thống index transcript →
-user hỏi câu hỏi → nhận câu trả lời kèm citation **[Tên video @ mm:ss]**
-(clickable, dẫn thẳng đến đúng giây trong video).
+RAG assistant cho video: user paste URL YouTube **hoặc đưa file video (mp4…)** →
+hệ thống index transcript → user hỏi câu hỏi → nhận câu trả lời kèm citation
+**[Tên video @ mm:ss]** (clickable, dẫn thẳng đến đúng giây trong video).
+
+Hai nguồn nằm chung một collection Qdrant, search tìm trên cả hai cùng lúc.
+Citation của YouTube là deep-link `&t=`; của file là player trong app (Tuần 5).
 
 **Repo:** https://github.com/nnkhlh376/youtube_rag  
 **Notion tracker:** https://app.notion.com/p/3e0dc1212648814f9fd0f656d9ce4fda
 
 ---
 
-## Trạng thái hiện tại: Tuần 1, Day 4
+## Trạng thái hiện tại: Tuần 3 xong, chuẩn bị Tuần 4 (cập nhật 2026-10-01)
 
 | Tuần | Trạng thái |
 |------|-----------|
-| W1: Setup + Transcript | 🔄 Đang làm (Day 1–4 xong, Day 5 chưa) |
-| W2: Cleaning + Chunking | ⏳ Chưa bắt đầu |
-| W3: Embeddings + Qdrant | ⏳ Chưa bắt đầu |
+| W1: Setup + Transcript | ✅ Xong — YouTube captions + Whisper fallback + file local |
+| W2: Cleaning + Chunking | ✅ Xong (trừ test punctuation model với tiếng Việt, xem Known Issues) |
+| W3: Embeddings + Qdrant | ✅ Xong — nằm trên nhánh `claude/week3-qdrant-file-upload`, **chưa merge vào master** |
 | W4: Hybrid Retrieval + LLM | ⏳ Chưa bắt đầu |
 | W5: FastAPI + Streamlit | ⏳ Chưa bắt đầu |
 | W6: Eval + Deploy | ⏳ Chưa bắt đầu |
 
-**Checkpoint W1 (chưa xong):** `uv run python -m src.youtube_rag.ingestion.transcript "URL"` phải in transcript có timestamp.
+**Checkpoint W3 đã đạt:** ingest 1 video YouTube tiếng Việt (13.4 phút, caption auto)
+và 1 file mp4 tiếng Việt vào chung collection; search trả về đúng đoạn, đúng nguồn,
+với timestamp riêng cho từng chunk. 53 test pass.
+
+**Hiện hệ thống chỉ TÌM đoạn liên quan, chưa TRẢ LỜI** — sinh câu trả lời có
+citation là việc của Tuần 4.
 
 ---
 
@@ -37,44 +45,51 @@ user hỏi câu hỏi → nhận câu trả lời kèm citation **[Tên video @ 
 ```
 youtube-rag/
 ├── CLAUDE.md                          ← file này
-├── config.py                          ← ĐÃ CÓ: central settings (đọc kỹ trước khi sửa)
-├── pyproject.toml                     ← ĐÃ CÓ: dependencies quản lý bằng uv
+├── pyproject.toml                     ← dependencies quản lý bằng uv (extra: [punctuation])
 ├── uv.lock                            ← auto-generated, không sửa tay
-├── .env                               ← KHÔNG commit. Copy từ .env.example
-├── .env.example                       ← ĐÃ CÓ: template với tất cả settings
+├── .env                               ← CHƯA CÓ. Tự tạo, KHÔNG commit (cần ANTHROPIC_API_KEY từ Tuần 4)
+├── .env.example                       ← CHƯA CÓ
 ├── Dockerfile                         ← ĐÃ CÓ: có 2 lỗi đã biết (xem Known Issues)
-├── docker-compose.yml                 ← ĐÃ CÓ: app + Qdrant (dùng Tuần 6)
+├── docker-compose.yml                 ← CHƯA CÓ: tạo ở Tuần 6 (app + Qdrant)
 ├── README.md                          ← ĐÃ CÓ: skeleton, điền dần
-├── docs/
-│   └── theory.md                      ← lý thuyết theo tuần cho người dùng đọc
 ├── src/
 │   └── youtube_rag/
 │       ├── __init__.py
-│       ├── config.py                  ← COPY của config.py gốc (xem note bên dưới)
+│       ├── config.py                  ← central settings — file config DUY NHẤT
 │       ├── ingestion/
-│       │   ├── transcript.py          ← ĐÃ CÓ: YouTube captions + Whisper fallback
-│       │   ├── cleaner.py             ← ĐÃ CÓ: cleaning + punctuation restoration
-│       │   └── chunker.py             ← ĐÃ CÓ: Chunk dataclass + TODO sliding window
-│       ├── retrieval/                 ← RỖNG: điền Tuần 3
+│       │   ├── transcript.py          ← ĐÃ CÓ: Transcript type, extract() (YouTube), extract_file() (file)
+│       │   ├── cleaner.py             ← ĐÃ CÓ: cleaning + punctuation restoration + gap fallback
+│       │   └── chunker.py             ← ĐÃ CÓ: Chunk dataclass + sliding window 512 token
+│       ├── retrieval/
 │       │   ├── __init__.py
-│       │   ├── embedder.py            ← TODO Tuần 3 Day 3
-│       │   ├── vectorstore.py         ← TODO Tuần 3 Day 4
-│       │   └── hybrid.py             ← TODO Tuần 4 Day 1-2
-│       ├── generation/               ← RỖNG: điền Tuần 4
+│       │   ├── embedder.py            ← ĐÃ CÓ: bge-m3 local, embed_texts() / embed_query()
+│       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant wrapper + dev CLI (ingest/ingest-file/search/info)
+│       │   └── hybrid.py              ← TODO Tuần 4 Day 1-2 (chưa có file)
+│       ├── generation/
 │       │   ├── __init__.py
-│       │   └── answer.py             ← TODO Tuần 4 Day 4
-│       └── api/                      ← RỖNG: điền Tuần 5
+│       │   └── answer.py              ← TODO Tuần 4 Day 4 (chưa có file)
+│       └── api/
 │           ├── __init__.py
-│           └── main.py               ← TODO Tuần 5 Day 1
-├── tests/
-│   ├── __init__.py
-│   └── test_transcript.py            ← ĐÃ CÓ: 4 test cases với mock
-├── notebooks/                        ← dùng Tuần 2 Day 4
-└── eval/                             ← dùng Tuần 6 Day 1
+│           └── main.py                ← TODO Tuần 5 Day 1 (chưa có file)
+├── tests/                             ← pytest + pytest-mock, mọi external API đều mock
+│   ├── test_transcript.py
+│   ├── test_cleaner.py
+│   ├── test_chunker.py
+│   ├── test_embedder.py
+│   └── test_vectorstore.py
+├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
+│   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
+│   ├── manual_check_captions_available.py
+│   ├── manual_check_captions_missing.py   ← danh sách video đang rỗng
+│   └── manual_transcribe_local_file.py    ← gọi thẳng _transcribe(), bỏ qua cap 15 phút
+└── notebooks/
+    └── chunk_size_comparison.ipynb    ← so sánh chunk 256/512/1024
 ```
 
-**Lưu ý về config:** `config.py` ở root và `src/youtube_rag/config.py` phải giống nhau.
-Import path đúng là `from src.youtube_rag.config import settings`.
+`eval/` và `docs/` chưa có — `eval/` tạo ở Tuần 6.
+
+**Config:** chỉ có một file `src/youtube_rag/config.py` (không có bản ở thư mục gốc).
+Import: `from src.youtube_rag.config import settings`.
 
 ---
 
@@ -85,7 +100,7 @@ Import path đúng là `from src.youtube_rag.config import settings`.
 | Package manager | `uv` | Nhanh hơn pip, lock file chính xác |
 | LLM | `claude-sonnet-5` | Pinned trong config, không để "Anthropic API" chung chung |
 | Embedding | `bge-m3` (local) | Free, multilingual, tiếng Việt tốt |
-| Vector DB | Qdrant | Hybrid search native, free tier cloud |
+| Vector DB | Qdrant 1.19 | Hybrid search native, free tier cloud |
 | Retrieval | Dense + BM25 + RRF | Hybrid tốt hơn dense-only, đặc biệt với keyword search |
 | Reranker | Cross-encoder (TẮT mặc định) | `use_reranker=False` — bật Tuần 4 Day 3 |
 | API | FastAPI | Async, Pydantic validation |
@@ -102,13 +117,19 @@ Import path đúng là `from src.youtube_rag.config import settings`.
 ### 1. Whisper cap 15 phút
 `settings.whisper_max_minutes = 15.0` — cứng. CPU inference ~10-20× realtime với
 model "small". Video >15 phút không có caption → raise ValueError với message rõ ràng,
-không xử lý ngầm.
+không xử lý ngầm. Áp dụng cho cả `extract_file()` — với file upload thì **mọi** video
+đều qua Whisper nên cap này chặn mọi file dài hơn 15 phút.
 
 ### 2. Vietnamese punctuation fallback
 `deepmultilingualpunctuation` có thể fail với tiếng Việt (train chủ yếu cho châu Âu).
 `cleaner.py` có `_confidence_check()`: nếu <20% câu kết thúc bằng dấu câu sau
 restoration → tự động dùng `_gap_based_sentences()` (tách theo khoảng lặng >1.5s).
 **Không xóa logic fallback này.**
+
+Fallback có thêm trần `MAX_SENTENCE_S = 30.0` (chốt 2026-09-30): câu gộp cũng bị ngắt
+khi dài quá 30 giây dù chưa gặp khoảng lặng. Thiếu trần này, người nói liền mạch bị
+gộp thành một "câu" khổng lồ (video 13.4 phút → 1 câu 805 giây → 1 chunk → mọi
+citation trỏ về 00:00).
 
 ### 3. Reranker là optional
 `use_reranker = False` trong config. Nếu Tuần 4 bị trễ tiến độ → bỏ qua Day 3
@@ -132,20 +153,47 @@ from src.ingestion.transcript import Segment
 @dataclass
 class Chunk:
     text: str
-    timestamp_start: float   # giây — dùng để tạo YouTube deep-link
+    timestamp_start: float   # giây — dùng để tạo deep-link / tua player
     timestamp_end: float
     chunk_index: int
     video_id: str
     video_title: str = ""
+    source: str = "youtube"  # "youtube" | "file" — thêm 2026-09-30, user đã duyệt
 ```
 `timestamp_start` phải được giữ nguyên qua toàn bộ pipeline để `answer.py`
-tạo được link `youtube.com/watch?v={video_id}&t={int(timestamp_start)}`.
+tạo được link `youtube.com/watch?v={video_id}&t={int(timestamp_start)}` (YouTube)
+hoặc tua player tới giây đó (file).
+
+### 6. `extract()` / `extract_file()` trả về `Transcript`, không phải list (chốt 2026-09-30)
+```python
+@dataclass
+class Transcript:
+    segments: list[Segment]
+    video_id: str
+    caption_kind: str          # "manual" | "auto" | "whisper"
+    source: str = "youtube"    # "youtube" | "file"
+    title: str = ""
+    # property is_auto_generated → True chỉ khi caption_kind == "auto"
+```
+**Luôn gọi** `cleaner.clean(t.segments, is_auto_generated=t.is_auto_generated)`.
+Không dùng giá trị mặc định `True`: caption manual và output Whisper đã có dấu câu,
+chạy restoration lên chúng sẽ phá ranh giới câu thật.
+
+### 7. `video_id` của file (chốt 2026-09-30)
+`"file-" + 16 ký tự đầu SHA-256 nội dung file`. Dựa trên nội dung nên đổi tên/chuyển
+file vẫn cùng ID, ingest lại không nhân đôi. Không bao giờ trùng ID YouTube (11 ký tự).
+Title = tên file bỏ đuôi.
+
+### 8. Point ID trong Qdrant
+`uuid5(namespace cố định, f"{video_id}:{chunk_index}")` → ingest lại là ghi đè.
+Luôn `delete_video(video_id)` trước khi upsert lại, vì lần chạy mới có thể ra ít chunk
+hơn và để lại point thừa. Payload index (keyword) trên `video_id` và `source`.
 
 ---
 
-## Known Issues (không fix vội — có deadline rõ ràng)
+## Known Issues
 
-### Dockerfile — fix Tuần 6 trước khi deploy
+### Dockerfile — fix Tuần 6 trước khi deploy (không sửa trước đó)
 1. **Lỗi 1 (Line 5-6):** `COPY pyproject.toml uv.lock ./` rồi `uv sync` nhưng
    chưa copy `README.md` → fail vì `pyproject.toml` khai `readme = "README.md"`
    và package được cài editable mode.
@@ -154,12 +202,23 @@ tạo được link `youtube.com/watch?v={video_id}&t={int(timestamp_start)}`.
 2. **Lỗi 2 (Line 10):** CMD dùng `src.youtube_rag.api.main:app` sai prefix.
    **Fix:** đổi thành `youtube_rag.api.main:app`.
 
-### `chunker.py` — fix Tuần 2 Day 3
-`chunk()` hiện là `raise NotImplementedError`. Cần implement sliding window:
-1. Tokenize từng segment với tiktoken
-2. Slide window 512 token, advance theo (1 - 0.12) × 512
-3. Mỗi window → một Chunk với timestamp của segment đầu và cuối
-4. Drop chunks < 50 token
+### Cần xử lý ở Tuần 4
+- **`video_title` của YouTube đang rỗng** — chưa có code lấy tên video, citation đang
+  hiện `video_id`. Cần cho format `[Tên video @ mm:ss]`.
+- **Lỗi nhận dạng giọng nói làm hại BM25.** Whisper nghe "Claude" thành "Clot", caption
+  auto nghe "dev" thành "đép". Dense search vẫn tìm đúng (so nghĩa), nhưng BM25 so từ
+  khóa chính xác sẽ trượt. Có thể dùng `whisper_prompt` để gợi ý từ vựng.
+
+### Giới hạn đã biết (chưa sửa)
+- **Độ chính xác citation = đầu chunk.** Chunk 512 token ≈ 2–3 phút lời nói tiếng Anh
+  (tiếng Việt tốn token hơn nên ít thời gian hơn). Video ngắn chỉ có 1–2 chunk là đúng
+  thiết kế.
+- **Filler removal xóa cả chữ thật**: "you know", "so" bị xóa kể cả khi là nội dung
+  ("You know the rules and so do I" → "the rules and do I").
+- **`deepmultilingualpunctuation` chưa cài** → caption auto luôn đi nhánh gap-based.
+  Chưa test model này với tiếng Việt (việc còn lại của Tuần 2).
+- **Upload file mới có qua CLI.** Route upload, lưu file và player tua tới giây là Tuần 5.
+  Streamlit mặc định giới hạn 200MB/file.
 
 ---
 
@@ -167,65 +226,80 @@ tạo được link `youtube.com/watch?v={video_id}&t={int(timestamp_start)}`.
 
 ```powershell
 # Setup (một lần)
-cp .env.example .env
-# Thêm ANTHROPIC_API_KEY vào .env
-
 uv sync
+# Tạo .env (chưa có .env.example), thêm ANTHROPIC_API_KEY=... — cần từ Tuần 4
 
-# Test transcript (Checkpoint W1)
+# Qdrant local — cần Docker Desktop đang chạy (máy đã cài WSL2)
+# Container 'qdrant' đã tạo sẵn với --restart unless-stopped nên tự bật cùng Docker.
+# Chỉ cần chạy lệnh dưới nếu container chưa tồn tại:
+docker run -d --name qdrant --restart unless-stopped -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/storage qdrant/qdrant
+# Nếu shell không nhận 'docker': C:\Users\linh8\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe
+# Dashboard: http://localhost:6333/dashboard
+
+# Transcript (URL hoặc file)
 uv run python -m src.youtube_rag.ingestion.transcript "https://youtube.com/watch?v=dQw4w9WgXcQ"
+uv run python -m src.youtube_rag.ingestion.transcript "C:\path\video.mp4"
 
-# Chạy tests
+# Ingest + search (dev CLI, Tuần 5 chuyển sang API)
+uv run python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..."
+uv run python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:\path\video.mp4"
+uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi"
+uv run python -m src.youtube_rag.retrieval.vectorstore info
+
+# Tests + lint
 uv run pytest tests/ -v
+uv run ruff check src/ tests/ scripts/
 
-# Linting
-uv run ruff check src/
-
-# Qdrant local (cần Docker, dùng từ Tuần 3)
-docker run -d -p 6333:6333 qdrant/qdrant
+# Kiểm tra thủ công với YouTube thật (không phải pytest)
+uv run python -m scripts.manual_check_captions_available
 ```
+
+Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface`.
 
 ---
 
-## Kế hoạch 6 tuần (tóm tắt)
+## Kế hoạch 6 tuần
 
-### Tuần 1 — Transcript extraction
+### Tuần 1 — Transcript extraction ✅
 - ✅ Scaffold, pyproject.toml, git
 - ✅ `transcript.py`: YouTube captions + Whisper fallback
-- ✅ `cleaner.py`: cleaning framework + Vietnamese fallback
-- ✅ `chunker.py`: Chunk dataclass (sliding window chưa implement)
-- ⬜ Tests + push → **Checkpoint: in transcript có timestamp**
+- ✅ Tests + push → Checkpoint: in transcript có timestamp
 
-### Tuần 2 — Cleaning + Chunking
-- Hoàn thiện `cleaner.py`: test deepmultilingualpunctuation với tiếng Việt
-- Implement `chunker.py`: sliding window 512 token, 12% overlap
-- Notebook: so sánh chunk sizes 256/512/1024
-- **Checkpoint: notebook visualize chunks với timestamps**
+### Tuần 2 — Cleaning + Chunking ✅
+- ✅ `cleaner.py`: cleaning framework + Vietnamese fallback (+ trần 30s)
+- ⬜ Test deepmultilingualpunctuation với tiếng Việt (extra chưa cài)
+- ✅ `chunker.py`: sliding window 512 token, 12% overlap
+- ✅ Notebook: so sánh chunk sizes 256/512/1024
 
-### Tuần 3 — Embeddings + Qdrant
-- Chạy Qdrant Docker, thiết kế collection schema
-- `embedder.py`: bge-m3 local, batch 64, tqdm
-- `vectorstore.py`: Qdrant wrapper (create, upsert, search)
-- **Checkpoint: search command → top-5 chunks có timestamp**
+### Tuần 3 — Embeddings + Qdrant ✅
+- ✅ Qdrant Docker local, collection schema (1024 chiều, cosine, index video_id/source)
+- ✅ `embedder.py`: bge-m3 local, batch 64, tqdm
+- ✅ `vectorstore.py`: create / upsert / search / delete / count
+- ✅ Thêm: ingest file video local (`extract_file`, `Chunk.source`)
+- ✅ Checkpoint: search → top-k chunks có timestamp, trên cả YouTube lẫn file
 
 ### Tuần 4 — Hybrid Retrieval + LLM
 - `hybrid.py`: BM25 + dense + RRF fusion (k=60)
 - Optional: cross-encoder reranker (bật qua `use_reranker=True`)
-- `answer.py`: claude-sonnet-5 + citation prompt + YouTube deep-links
+- `answer.py`: claude-sonnet-5 + citation prompt + deep-link (YouTube) / seek (file)
+- Lấy `video_title` cho video YouTube
 - **Checkpoint: CLI → cited answers với [Title @ mm:ss]**
 
 ### Tuần 5 — FastAPI + Streamlit
 - `api/main.py`: routes /ingest /videos /query /videos/{id}
-- Background tasks cho ingestion, job status polling
-- Streamlit UI: sidebar + chat + clickable citations
+- Route upload file video + lưu file để phát lại
+- Background tasks cho ingestion, job status polling (Whisper mất vài phút)
+- Streamlit UI: sidebar + chat + clickable citations + player tua tới giây (cho file)
 - **Checkpoint: web app demo end-to-end**
 
 ### Tuần 6 — Eval + Deploy
 - Eval dataset: 40-50 Q&A pairs, 3-4 videos đa dạng
 - Metrics: Recall@1/3/5, MRR, Faithfulness (LLM-as-judge)
-- Fix Dockerfile (2 lỗi đã biết)
+- Fix Dockerfile (2 lỗi đã biết), tạo docker-compose.yml
 - Deploy: Hugging Face Spaces hoặc Railway + Qdrant Cloud
 - **Checkpoint: live demo link + eval numbers trong README**
+
+Login/auth **không nằm trong kế hoạch** — chỉ thêm nếu user quyết định mở rộng phạm vi.
 
 ---
 
@@ -236,5 +310,6 @@ docker run -d -p 6333:6333 qdrant/qdrant
 3. **uv, không phải pip** — `uv add package`, `uv run python`, `uv run pytest`.
 4. **Import path**: `from src.youtube_rag.xxx import yyy`.
 5. **Không sửa Dockerfile** cho đến Tuần 6.
-6. **Không implement chunker.py** cho đến Tuần 2 Day 3.
-7. **Không xóa `_gap_based_sentences()`** trong cleaner.py — đây là fallback quan trọng cho tiếng Việt.
+6. **Không xóa `_gap_based_sentences()`** trong cleaner.py — đây là fallback quan trọng cho tiếng Việt.
+7. **Đổi signature public thì tìm chỗ gọi trong cả `src/ tests/ notebooks/ scripts/`** —
+   `scripts/` không chạy trong pytest nên gãy mà test vẫn xanh (đã xảy ra với `extract()`).
