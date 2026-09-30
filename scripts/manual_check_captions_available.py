@@ -40,9 +40,16 @@ def main() -> None:
     for url, label in VIDEOS_WITH_CAPTIONS:
         print(f"\n=== {label} ===\n{url}")
         try:
-            segments = extract(url)
-            preview = segments[0].text[:60] if segments else "(no segments)"
-            print(f"OK — {len(segments)} segments. First: [{segments[0].start:.0f}s] {preview}")
+            result = extract(url)
+            segments = result.segments
+            if result.caption_kind == "whisper":
+                print(f"FAIL — expected captions but fell back to Whisper "
+                      f"({len(segments)} segments)")
+                continue
+            first = "(no segments)"
+            if segments:
+                first = f"[{segments[0].start:.0f}s] {segments[0].text[:60]}"
+            print(f"OK — {len(segments)} {result.caption_kind} caption segments. First: {first}")
         except Exception as exc:
             print(f"FAIL — {type(exc).__name__}: {exc}")
 

@@ -47,8 +47,11 @@ def main() -> None:
     for url, label in VIDEOS_WITHOUT_CAPTIONS:
         print(f"\n=== {label} ===\n{url}")
         try:
-            segments = extract(url)
-            print(f"OK (via Whisper) — {len(segments)} segments.")
+            result = extract(url)
+            if result.caption_kind != "whisper":
+                print(f"FAIL — expected no captions but found {result.caption_kind} captions")
+                continue
+            print(f"OK (via Whisper) — {len(result.segments)} segments.")
         except Exception as exc:
             print(f"FAIL — {type(exc).__name__}: {exc}")
 
