@@ -100,3 +100,21 @@ def test_chunk_keeps_small_midstream_window_but_drops_real_tail_residual(mocker)
     assert chunks[1].text == "w1 w2 w3 w4 w5 w6 w7 w8"
     # The short trailing residue after real chunks already exist is dropped.
     assert all(c.text != "z" for c in chunks)
+
+
+def test_chunk_carries_source_onto_every_chunk(mocker) -> None:
+    _mock_word_count_tokenizer(mocker)
+    mocker.patch.object(chunker.settings, "chunk_size_tokens", 6)
+    mocker.patch.object(chunker.settings, "chunk_overlap_pct", 0.5)
+    mocker.patch.object(chunker, "MIN_CHUNK_TOKENS", 2)
+    segments = [
+        Segment(start=0.0, end=1.0, text="a b c"),
+        Segment(start=1.0, end=2.0, text="d e f"),
+        Segment(start=2.0, end=3.0, text="g h i"),
+    ]
+
+    file_chunks = chunker.chunk(segments, video_id="file-abc", source="file")
+    default_chunks = chunker.chunk(segments, video_id="vid")
+
+    assert file_chunks and all(c.source == "file" for c in file_chunks)
+    assert default_chunks and all(c.source == "youtube" for c in default_chunks)
