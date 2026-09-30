@@ -16,7 +16,8 @@ Hai nguồn nằm chung một collection Qdrant, search tìm trên cả hai cùn
 Citation của YouTube là deep-link `&t=`; của file là player trong app (Tuần 5).
 
 **Repo:** https://github.com/nnkhlh376/youtube_rag  
-**Notion tracker:** https://app.notion.com/p/3e0dc1212648814f9fd0f656d9ce4fda
+**Notion tracker:** https://app.notion.com/p/3e0dc1212648814f9fd0f656d9ce4fda  
+**Notion Tasks (database):** https://app.notion.com/p/e24ce64f9b294c1ca2fc919d467b2ea1 — cập nhật Status khi xong task
 
 ---
 
@@ -24,9 +25,9 @@ Citation của YouTube là deep-link `&t=`; của file là player trong app (Tu�
 
 | Tuần | Trạng thái |
 |------|-----------|
-| W1: Setup + Transcript | ✅ Xong — YouTube captions + Whisper fallback + file local |
-| W2: Cleaning + Chunking | ✅ Xong (trừ test punctuation model với tiếng Việt, xem Known Issues) |
-| W3: Embeddings + Qdrant | ✅ Xong — nằm trên nhánh `claude/week3-qdrant-file-upload`, **chưa merge vào master** |
+| W1: Setup + Transcript | ✅ Checkpoint đạt — còn sót vài việc (xem "Việc còn sót" bên dưới) |
+| W2: Cleaning + Chunking | ✅ Chunker + cleaner xong — còn sót vài việc (xem bên dưới) |
+| W3: Embeddings + Qdrant | ✅ Xong — đã merge vào `master` (PR #17) |
 | W4: Hybrid Retrieval + LLM | ⏳ Chưa bắt đầu |
 | W5: FastAPI + Streamlit | ⏳ Chưa bắt đầu |
 | W6: Eval + Deploy | ⏳ Chưa bắt đầu |
@@ -37,6 +38,16 @@ với timestamp riêng cho từng chunk. 53 test pass.
 
 **Hiện hệ thống chỉ TÌM đoạn liên quan, chưa TRẢ LỜI** — sinh câu trả lời có
 citation là việc của Tuần 4.
+
+**Việc còn sót của Tuần 1–2** (đã kiểm tra 2026-10-01, cũng có trên Notion):
+- `extract_playlist()` chưa có test, chưa từng chạy thật.
+- Lỗi video private / bị xóa / giới hạn tuổi chưa được xử lý: docstring của `extract()`
+  nói raise `RuntimeError` nhưng code không bắt gì — lỗi gốc của yt-dlp / YouTube API văng thẳng ra.
+- Whisper fallback cho video YouTube **không có caption** chưa chạy thật lần nào
+  (Whisper đã chạy thật với file local). File tạm ghi vào `/tmp/...` — trên Windows thành `L:\tmp\`, chưa kiểm chứng.
+- Chưa có bước chuẩn hóa timestamp chồng lấp từ YouTube API.
+- Chưa test `deepmultilingualpunctuation` với tiếng Việt (extra chưa cài).
+- Notebook checkpoint Tuần 2 mới chạy trên dữ liệu mẫu, chưa chạy trên 4 loại video thật.
 
 ---
 
