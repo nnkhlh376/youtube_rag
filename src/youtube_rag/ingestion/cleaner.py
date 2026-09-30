@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 # Gap (seconds) between segments treated as a sentence boundary in the fallback.
 GAP_THRESHOLD_S: float = 1.5
+# The fallback also closes a sentence once it would span longer than this,
+# even without a pause. Otherwise continuous speech (a fast talker, a song)
+# merges into one giant "sentence" that chunker.py then refuses to split.
+MAX_SENTENCE_S: float = 30.0
 # If fewer than this fraction of "sentences" end with punctuation after
 # deepmultilingualpunctuation, we fall back to gap-based splitting.
 PUNCTUATION_CONFIDENCE_THRESHOLD: float = 0.20
@@ -149,7 +153,9 @@ def _confidence_check(segments: list[Segment]) -> bool:
 def _gap_based_sentences(segments: list[Segment]) -> list[Segment]:
     """Merge consecutive segments into sentences using pause duration.
 
-    A pause >= GAP_THRESHOLD_S seconds is treated as a sentence boundary.
+    A pause >= GAP_THRESHOLD_S seconds is treated as a sentence boundary, and
+    so is reaching MAX_SENTENCE_S — a sentence never grows past that span
+    (unless a single segment is already longer on its own).
     The merged segment inherits the start of its first child and the end
     of its last child.  This is the safe fallback when punctuation
     restoration fails — chunker.py can work with these merged segments.
@@ -164,7 +170,8 @@ def _gap_based_sentences(segments: list[Segment]) -> list[Segment]:
 
     for prev, curr in zip(segments, segments[1:], strict=False):
         gap = curr.start - prev.end
-        if gap >= GAP_THRESHOLD_S:
+        too_long = curr.end - current_start > MAX_SENTENCE_S
+        if gap >= GAP_THRESHOLD_S or too_long:
             # flush current sentence
             merged.append(Segment(
                 start=current_start,
