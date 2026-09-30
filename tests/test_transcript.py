@@ -1,7 +1,8 @@
 """Tests for src.youtube_rag.ingestion.transcript.
 
 All external calls (YouTube captions API, yt-dlp, ffprobe, faster-whisper) are
-mocked — these tests never hit the network or touch the filesystem.
+mocked — these tests never hit the network. The only filesystem use is
+pytest's tmp_path, for the extract_file() tests.
 """
 from __future__ import annotations
 
@@ -54,11 +55,16 @@ def test_extract_prefers_manually_created_captions(mocker) -> None:
     api_instance.list.return_value = transcript_list
     mocker.patch.object(transcript, "YouTubeTranscriptApi", return_value=api_instance)
 
-    segments = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
+    result = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
 
+    segments = result.segments
     assert [s.text for s in segments] == ["Xin chao", "day la video demo"]
     assert segments[0].start == 0.0
     assert segments[0].end == 1.5
+    assert result.caption_kind == "manual"
+    assert result.is_auto_generated is False
+    assert result.video_id == "dQw4w9WgXcQ"
+    assert result.source == "youtube"
     transcript_list.find_generated_transcript.assert_not_called()
 
 
@@ -79,9 +85,12 @@ def test_extract_falls_back_to_generated_captions_when_no_manual(mocker) -> None
     api_instance.list.return_value = transcript_list
     mocker.patch.object(transcript, "YouTubeTranscriptApi", return_value=api_instance)
 
-    segments = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
+    result = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
 
-    assert len(segments) == 2
+    assert len(result.segments) == 2
+    # Auto captions are the only kind that needs punctuation restored.
+    assert result.caption_kind == "auto"
+    assert result.is_auto_generated is True
     transcript_list.find_generated_transcript.assert_called()
 
 
@@ -99,9 +108,12 @@ def test_extract_falls_back_to_whisper_when_no_captions_exist(mocker) -> None:
         transcript, "_transcribe", return_value=whisper_segments
     )
 
-    segments = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
+    result = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
 
-    assert segments == whisper_segments
+    assert result.segments == whisper_segments
+    assert result.caption_kind == "whisper"
+    assert result.is_auto_generated is False
+    assert result.source == "youtube"
     mock_transcribe.assert_called_once()
 
 
@@ -119,3 +131,67 @@ def test_whisper_fallback_raises_when_audio_exceeds_cap(mocker) -> None:
         transcript.extract("https://youtu.be/dQw4w9WgXcQ")
 
     mock_transcribe.assert_not_called()
+
+
+# ── extract_file(): local video/audio ────────────────────────────────────────
+
+def test_extract_file_transcribes_with_whisper_and_marks_source_file(mocker, tmp_path) -> None:
+    video = tmp_path / "Calibrating pH meter.mp4"
+    video.write_bytes(b"fake video bytes")
+    mocker.patch.object(transcript, "_probe_duration", return_value=216.0)
+    whisper_segments = [transcript.Segment(start=0.0, end=6.0, text="In this video, ...")]
+    mock_transcribe = mocker.patch.object(
+        transcript, "_transcribe", return_value=whisper_segments
+    )
+
+    result = transcript.extract_file(video)
+
+    assert result.segments == whisper_segments
+    assert result.source == "file"
+    assert result.caption_kind == "whisper"
+    assert result.is_auto_generated is False
+    assert result.title == "Calibrating pH meter"
+    assert result.video_id == transcript._file_video_id(video)
+    mock_transcribe.assert_called_once()
+
+
+def test_extract_file_raises_for_missing_file(tmp_path) -> None:
+    with pytest.raises(FileNotFoundError):
+        transcript.extract_file(tmp_path / "does-not-exist.mp4")
+
+
+def test_extract_file_respects_whisper_cap(mocker, tmp_path) -> None:
+    video = tmp_path / "long.mp4"
+    video.write_bytes(b"fake video bytes")
+    mocker.patch.object(transcript, "_probe_duration", return_value=20 * 60.0)
+    mock_transcribe = mocker.patch.object(transcript, "_transcribe")
+
+    with pytest.raises(ValueError, match="Whisper fallback is capped"):
+        transcript.extract_file(video)
+
+    mock_transcribe.assert_not_called()
+
+
+# ── _file_video_id ───────────────────────────────────────────────────────────
+
+def test_file_video_id_depends_only_on_content(tmp_path) -> None:
+    a = tmp_path / "a.mp4"
+    renamed_copy = tmp_path / "renamed.mp4"
+    different = tmp_path / "b.mp4"
+    a.write_bytes(b"same bytes")
+    renamed_copy.write_bytes(b"same bytes")
+    different.write_bytes(b"other bytes")
+
+    assert transcript._file_video_id(a) == transcript._file_video_id(renamed_copy)
+    assert transcript._file_video_id(a) != transcript._file_video_id(different)
+
+
+def test_file_video_id_cannot_collide_with_youtube_ids(tmp_path) -> None:
+    f = tmp_path / "x.mp4"
+    f.write_bytes(b"bytes")
+
+    video_id = transcript._file_video_id(f)
+
+    assert video_id.startswith("file-")
+    assert len(video_id) == len("file-") + 16
+    assert len(video_id) != 11   # YouTube IDs are always exactly 11 chars

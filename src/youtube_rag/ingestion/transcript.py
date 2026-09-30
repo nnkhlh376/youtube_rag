@@ -1,7 +1,9 @@
-"""Transcript extraction: YouTube captions → faster-whisper fallback.
+"""Transcript extraction: YouTube captions → faster-whisper fallback,
+plus local video/audio files via Whisper.
 
 Usage:
-    python -m src.ingestion.transcript "https://youtube.com/watch?v=..."
+    python -m src.youtube_rag.ingestion.transcript "https://youtube.com/watch?v=..."
+    python -m src.youtube_rag.ingestion.transcript "C:/path/to/video.mp4"
 
 Whisper fallback is hard-capped at settings.whisper_max_minutes (default 15).
 For longer videos with no captions, the function raises ValueError with a
@@ -9,6 +11,7 @@ clear message — do not silently swallow it.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -36,14 +39,33 @@ class Segment:
     text: str
 
 
+@dataclass
+class Transcript:
+    """Segments plus where they came from — later steps need both.
+
+    caption_kind decides whether cleaner.py restores punctuation; source
+    decides how a citation links back (YouTube deep-link vs in-app player).
+    """
+    segments: list[Segment]
+    video_id: str
+    caption_kind: str          # "manual" | "auto" | "whisper"
+    source: str = "youtube"    # "youtube" | "file"
+    title: str = ""
+
+    @property
+    def is_auto_generated(self) -> bool:
+        """Only YouTube's auto captions lack punctuation; manual and Whisper have it."""
+        return self.caption_kind == "auto"
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def extract(
     video_url: str,
     lang_priority: list[str] | None = None,
     whisper_prompt: str | None = None,
-) -> list[Segment]:
-    """Return timestamped segments for *video_url*.
+) -> Transcript:
+    """Return the transcript for *video_url*.
 
     Strategy:
       1. Try manually-uploaded captions (best quality).
@@ -63,22 +85,56 @@ def extract(
     langs = lang_priority or ["vi", "en"]
 
     try:
-        segments = _from_captions(video_id, langs)
-        logger.info("Got %d caption segments for %s.", len(segments), video_id)
-        return segments
+        segments, kind = _from_captions(video_id, langs)
+        logger.info("Got %d %s caption segments for %s.", len(segments), kind, video_id)
+        return Transcript(segments=segments, video_id=video_id, caption_kind=kind)
     except (TranscriptsDisabled, NoTranscriptFound):
         logger.info("No captions for %s — running Whisper fallback.", video_id)
-        return _from_whisper(video_url, video_id, whisper_prompt)
+        segments = _from_whisper(video_url, video_id, whisper_prompt)
+        return Transcript(segments=segments, video_id=video_id, caption_kind="whisper")
+
+
+def extract_file(
+    file_path: str | Path,
+    whisper_prompt: str | None = None,
+) -> Transcript:
+    """Transcribe a local video/audio file with Whisper.
+
+    The video_id is derived from the file's content, so re-ingesting the same
+    file overwrites its Qdrant points instead of duplicating them. The
+    filename (minus extension) becomes the title shown in citations.
+
+    Raises:
+        FileNotFoundError: *file_path* doesn't exist.
+        ValueError: file is longer than whisper_max_minutes.
+    """
+    path = Path(file_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"No such file: {path}")
+
+    _assert_duration_ok(path)
+    segments = _transcribe(path, whisper_prompt)
+    video_id = _file_video_id(path)
+    logger.info(
+        "Transcribed %d segments from %s (video_id=%s).", len(segments), path.name, video_id
+    )
+    return Transcript(
+        segments=segments,
+        video_id=video_id,
+        caption_kind="whisper",
+        source="file",
+        title=path.stem,
+    )
 
 
 def extract_playlist(
     playlist_url: str,
     lang_priority: list[str] | None = None,
-) -> dict[str, list[Segment]]:
-    """Return {video_id: segments} for every video in *playlist_url*."""
+) -> dict[str, Transcript]:
+    """Return {video_id: transcript} for every video in *playlist_url*."""
     video_ids = _playlist_video_ids(playlist_url)
     logger.info("Playlist has %d videos.", len(video_ids))
-    results: dict[str, list[Segment]] = {}
+    results: dict[str, Transcript] = {}
     for vid in video_ids:
         url = f"https://www.youtube.com/watch?v={vid}"
         try:
@@ -90,14 +146,15 @@ def extract_playlist(
 
 # ── YouTube captions ──────────────────────────────────────────────────────────
 
-def _from_captions(video_id: str, langs: list[str]) -> list[Segment]:
+def _from_captions(video_id: str, langs: list[str]) -> tuple[list[Segment], str]:
+    """Return (segments, caption_kind) where caption_kind is "manual" or "auto"."""
     transcript_list = YouTubeTranscriptApi().list(video_id)
 
     # manual captions first (have punctuation)
     for lang in langs:
         try:
             t = transcript_list.find_manually_created_transcript([lang])
-            return _to_segments(t.fetch().to_raw_data())
+            return _to_segments(t.fetch().to_raw_data()), "manual"
         except Exception:
             pass
 
@@ -108,7 +165,7 @@ def _from_captions(video_id: str, langs: list[str]) -> list[Segment]:
             logger.info(
                 "Using auto-generated captions (lang=%s) — will need punctuation fix.", lang
             )
-            return _to_segments(t.fetch().to_raw_data())
+            return _to_segments(t.fetch().to_raw_data()), "auto"
         except Exception:
             pass
 
@@ -218,6 +275,19 @@ def _transcribe(audio_path: Path, prompt: str | None = None) -> list[Segment]:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _file_video_id(path: Path) -> str:
+    """'file-' + the first 16 hex chars of the SHA-256 of the file's bytes.
+
+    Content-based, so moving or renaming the file keeps the same ID. The
+    prefix and length mean it can never collide with an 11-char YouTube ID.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    return f"file-{digest.hexdigest()[:16]}"
+
+
 def _parse_video_id(url: str) -> str:
     patterns = [
         r"(?:v=)([A-Za-z0-9_-]{11})",
@@ -252,11 +322,15 @@ if __name__ == "__main__":
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
     if len(sys.argv) < 2:
-        print("Usage: python -m src.ingestion.transcript <youtube_url>")
+        print("Usage: python -m src.youtube_rag.ingestion.transcript <youtube_url | video_file>")
         sys.exit(1)
 
-    segs = extract(sys.argv[1])
-    for s in segs:
+    target = sys.argv[1]
+    result = extract_file(target) if Path(target).is_file() else extract(target)
+    for s in result.segments:
         minutes, seconds = divmod(int(s.start), 60)
         print(f"[{minutes:02d}:{seconds:02d}]  {s.text}")
-    print(f"\n— {len(segs)} segments total —")
+    print(
+        f"\n— {len(result.segments)} segments "
+        f"({result.caption_kind}, video_id={result.video_id}) —"
+    )

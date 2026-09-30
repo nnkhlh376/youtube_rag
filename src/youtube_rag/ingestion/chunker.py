@@ -44,12 +44,14 @@ class Chunk:
     chunk_index: int
     video_id: str
     video_title: str = ""
+    source: str = "youtube"  # "youtube" | "file" — decides how a citation links back
 
 
 def chunk(
     segments: list[Segment],
     video_id: str,
     video_title: str = "",
+    source: str = "youtube",
 ) -> list[Chunk]:
     """Split *segments* into overlapping token-bounded chunks.
 
@@ -106,6 +108,7 @@ def chunk(
                 chunk_index=len(chunks),
                 video_id=video_id,
                 video_title=video_title,
+                source=source,
             ))
 
         if end >= n:
