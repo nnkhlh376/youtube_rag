@@ -1,10 +1,12 @@
 """Tests for src.youtube_rag.ingestion.transcript.
 
-All external calls (YouTube captions API, yt-dlp, ffprobe, faster-whisper) are
-mocked — these tests never hit the network. The only filesystem use is
-pytest's tmp_path, for the extract_file() tests.
+All external calls (YouTube captions API, yt-dlp, faster-whisper) are mocked —
+these tests never hit the network. The only filesystem use is pytest's
+tmp_path, for the extract_file() and _probe_duration() tests.
 """
 from __future__ import annotations
+
+import wave
 
 import pytest
 from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled
@@ -195,3 +197,62 @@ def test_file_video_id_cannot_collide_with_youtube_ids(tmp_path) -> None:
     assert video_id.startswith("file-")
     assert len(video_id) == len("file-") + 16
     assert len(video_id) != 11   # YouTube IDs are always exactly 11 chars
+
+
+def test_network_error_while_fetching_captions_is_not_treated_as_no_captions(mocker) -> None:
+    manual_transcript = mocker.Mock()
+    manual_transcript.fetch.side_effect = ConnectionError("connection reset")
+
+    transcript_list = mocker.Mock()
+    transcript_list.find_manually_created_transcript.return_value = manual_transcript
+
+    api_instance = mocker.Mock()
+    api_instance.list.return_value = transcript_list
+    mocker.patch.object(transcript, "YouTubeTranscriptApi", return_value=api_instance)
+    mock_download = mocker.patch.object(transcript, "_download_audio")
+    mock_transcribe = mocker.patch.object(transcript, "_transcribe")
+
+    with pytest.raises(ConnectionError):
+        transcript.extract("https://youtu.be/dQw4w9WgXcQ")
+
+    # Must not fall back to downloading + Whisper on a transient error.
+    transcript_list.find_generated_transcript.assert_not_called()
+    mock_download.assert_not_called()
+    mock_transcribe.assert_not_called()
+
+
+# ── _probe_duration ──────────────────────────────────────────────────────────
+
+def _write_silent_wav(path, seconds: float, rate: int = 8000) -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * int(seconds * rate))
+
+
+def test_probe_duration_reads_a_real_file(tmp_path) -> None:
+    audio = tmp_path / "two_seconds.wav"
+    _write_silent_wav(audio, 2.0)
+
+    assert transcript._probe_duration(audio) == pytest.approx(2.0, abs=0.05)
+
+
+def test_probe_duration_fails_closed_on_unreadable_file(tmp_path) -> None:
+    garbage = tmp_path / "not_audio.mp4"
+    garbage.write_bytes(b"this is not a media file")
+
+    with pytest.raises(ValueError, match="Could not read the duration"):
+        transcript._probe_duration(garbage)
+
+
+def test_extract_file_refuses_to_transcribe_when_duration_unknown(mocker, tmp_path) -> None:
+    # Before the fix, an unreadable duration came back as 0.0 and passed the cap.
+    garbage = tmp_path / "not_audio.mp4"
+    garbage.write_bytes(b"this is not a media file")
+    mock_transcribe = mocker.patch.object(transcript, "_transcribe")
+
+    with pytest.raises(ValueError):
+        transcript.extract_file(garbage)
+
+    mock_transcribe.assert_not_called()
