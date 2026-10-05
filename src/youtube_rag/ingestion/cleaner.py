@@ -27,8 +27,11 @@ logger = logging.getLogger(__name__)
 # Gap (seconds) between segments treated as a sentence boundary in the fallback.
 GAP_THRESHOLD_S: float = 1.5
 # The fallback also closes a sentence once it would span longer than this,
-# even without a pause. Otherwise continuous speech (a fast talker, a song)
-# merges into one giant "sentence" that chunker.py then refuses to split.
+# even without a pause. YouTube auto captions overlap — each line is shown
+# until after the next one starts, so curr.start - prev.end is almost always
+# negative and GAP_THRESHOLD_S never fires on them. Without this cap a whole
+# auto-captioned video merges into one "sentence" that chunker.py then
+# refuses to split; with it, auto captions are effectively cut every 30s.
 MAX_SENTENCE_S: float = 30.0
 # If fewer than this fraction of "sentences" end with punctuation after
 # deepmultilingualpunctuation, we fall back to gap-based splitting.
