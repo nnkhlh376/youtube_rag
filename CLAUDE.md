@@ -45,7 +45,9 @@ citation là việc của Tuần 4.
   nói raise `RuntimeError` nhưng code không bắt gì — lỗi gốc của yt-dlp / YouTube API văng thẳng ra.
 - Whisper fallback cho video YouTube **không có caption** chưa chạy thật lần nào
   (Whisper đã chạy thật với file local). File tạm ghi vào `/tmp/...` — trên Windows thành `L:\tmp\`, chưa kiểm chứng.
-- Chưa có bước chuẩn hóa timestamp chồng lấp từ YouTube API.
+- Caption auto chồng timestamp (99% dòng) → tách câu theo khoảng lặng không hoạt động,
+  chỉ còn cắt mỗi 30s (xem quyết định số 2). Chuẩn hóa timestamp thôi là chưa đủ —
+  hướng khả thi: cài + test model dấu câu, hoặc ước lượng nhịp nói từ `start` của từng dòng.
 - Chưa test `deepmultilingualpunctuation` với tiếng Việt (extra chưa cài).
 - Notebook checkpoint Tuần 2 mới chạy trên dữ liệu mẫu, chưa chạy trên 4 loại video thật.
 
@@ -138,9 +140,17 @@ restoration → tự động dùng `_gap_based_sentences()` (tách theo khoảng
 **Không xóa logic fallback này.**
 
 Fallback có thêm trần `MAX_SENTENCE_S = 30.0` (chốt 2026-09-30): câu gộp cũng bị ngắt
-khi dài quá 30 giây dù chưa gặp khoảng lặng. Thiếu trần này, người nói liền mạch bị
-gộp thành một "câu" khổng lồ (video 13.4 phút → 1 câu 805 giây → 1 chunk → mọi
-citation trỏ về 00:00).
+khi dài quá 30 giây dù chưa gặp khoảng lặng. Thiếu trần này, video 13.4 phút bị gộp
+thành 1 "câu" 805 giây → 1 chunk → mọi citation trỏ về 00:00.
+
+**Nguyên nhân thật (đo 2026-10-02, sửa lời giải thích cũ "người nói không dừng"):**
+caption auto của YouTube cho mỗi dòng hiển thị chồng sang dòng sau — đo trên video
+trên: **404/407 cặp dòng chồng nhau, 0 khoảng lặng ≥1.5s**. `gap = curr.start - prev.end`
+gần như luôn âm, nên nhánh gap-based **không bao giờ thấy chỗ dừng trên caption auto**,
+dù người nói có dừng thật. Caption manual thì không chồng (Rick Astley: 0/60).
+Hệ quả: trên caption auto, fallback thực tế chỉ còn **cắt mỗi 30 giây, kể cả giữa câu**.
+Chuẩn hóa timestamp chồng lấp cũng không cứu được, vì caption auto vốn không chứa
+thông tin khoảng lặng thật — cần model dấu câu, hoặc cách tách khác (xem Known Issues).
 
 ### 3. Reranker là optional
 `use_reranker = False` trong config. Nếu Tuần 4 bị trễ tiến độ → bỏ qua Day 3

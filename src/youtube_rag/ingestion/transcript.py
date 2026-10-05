@@ -12,10 +12,8 @@ clear message — do not silently swallow it.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,24 +148,29 @@ def _from_captions(video_id: str, langs: list[str]) -> tuple[list[Segment], str]
     """Return (segments, caption_kind) where caption_kind is "manual" or "auto"."""
     transcript_list = YouTubeTranscriptApi().list(video_id)
 
+    # Only "this language isn't available" falls through to the next option.
+    # Anything else — a network error or YouTube blocking us mid-fetch — must
+    # propagate: treating it as "no captions" would silently download the
+    # audio and run Whisper for minutes instead.
+
     # manual captions first (have punctuation)
     for lang in langs:
         try:
             t = transcript_list.find_manually_created_transcript([lang])
-            return _to_segments(t.fetch().to_raw_data()), "manual"
-        except Exception:
-            pass
+        except NoTranscriptFound:
+            continue
+        return _to_segments(t.fetch().to_raw_data()), "manual"
 
     # auto-generated captions (no punctuation — cleaner.py handles it)
     for lang in langs:
         try:
             t = transcript_list.find_generated_transcript([lang])
-            logger.info(
-                "Using auto-generated captions (lang=%s) — will need punctuation fix.", lang
-            )
-            return _to_segments(t.fetch().to_raw_data()), "auto"
-        except Exception:
-            pass
+        except NoTranscriptFound:
+            continue
+        logger.info(
+            "Using auto-generated captions (lang=%s) — will need punctuation fix.", lang
+        )
+        return _to_segments(t.fetch().to_raw_data()), "auto"
 
     raise NoTranscriptFound(video_id, langs, {})
 
@@ -225,24 +228,30 @@ def _assert_duration_ok(audio_path: Path) -> None:
 
 
 def _probe_duration(audio_path: Path) -> float:
-    """Return audio duration in seconds using ffprobe."""
+    """Return audio duration in seconds.
+
+    Reads it with PyAV, which faster-whisper already uses to decode audio, so
+    no ffprobe binary is needed. Fails closed: if the duration can't be read,
+    raise instead of guessing — this used to return 0.0, which let a file of
+    any length slip past the whisper_max_minutes cap.
+
+    Raises:
+        ValueError: the duration can't be determined.
+    """
+    import av  # deferred: only needed on the Whisper path
+
     try:
-        result = subprocess.run(
-            [
-                "ffprobe", "-v", "quiet",
-                "-print_format", "json",
-                "-show_format",
-                str(audio_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
+        with av.open(str(audio_path)) as container:
+            duration = container.duration
+    except av.FFmpegError as exc:
+        raise ValueError(f"Could not read the duration of {audio_path.name}: {exc}") from exc
+
+    if duration is None:
+        raise ValueError(
+            f"Could not read the duration of {audio_path.name} — refusing to run "
+            "Whisper on audio of unknown length."
         )
-        return float(json.loads(result.stdout)["format"]["duration"])
-    except (FileNotFoundError, KeyError, subprocess.CalledProcessError) as exc:
-        # ffprobe not installed or failed — skip the check with a warning
-        logger.warning("Could not probe audio duration (%s); skipping duration check.", exc)
-        return 0.0
+    return duration / av.time_base
 
 
 def _transcribe(audio_path: Path, prompt: str | None = None) -> list[Segment]:
