@@ -21,7 +21,10 @@ Citation của YouTube là deep-link `&t=`; của file là player trong app (Tu�
 
 ---
 
-## Trạng thái hiện tại: Tuần 3 xong, chuẩn bị Tuần 4 (cập nhật 2026-10-05)
+## Trạng thái hiện tại: Tuần 3 xong, chuẩn bị Tuần 4 (cập nhật 2026-10-09)
+
+Tài liệu thiết kế cho người đọc (portfolio, "vì sao"): [docs/design.md](docs/design.md).
+File này giữ quy tắc + trạng thái cho agent; khi đổi quyết định, cập nhật cả hai.
 
 | Tuần | Trạng thái |
 |------|-----------|
@@ -63,6 +66,8 @@ youtube-rag/
 ├── .env                               ← CHƯA CÓ. Tự tạo, KHÔNG commit (ANTHROPIC_API_KEY từ V1, GEMINI_API_KEY từ V2)
 ├── .env.example                       ← CHƯA CÓ
 ├── Dockerfile                         ← ĐÃ CÓ: có 2 lỗi đã biết (xem Known Issues)
+├── .dockerignore                      ← CHƯA CÓ: tạo Tuần 6 (loại .env, .venv, dữ liệu)
+├── docs/design.md                     ← ĐÃ CÓ: design doc cho người đọc (tiếng Anh)
 ├── docker-compose.yml                 ← CHƯA CÓ: tạo ở Tuần 6 (app + Qdrant)
 ├── README.md                          ← ĐÃ CÓ: skeleton, điền dần
 ├── src/
@@ -257,6 +262,21 @@ Dev không tốn tiền:   Ollama → Extractive                     (đổi th�
 - Thứ tự làm: V1 chỉ có Claude + extractive, nhưng đã dùng interface `generate()`;
   router + Gemini + Ollama là V2. **Không làm router trước khi Claude chạy chuẩn.**
 
+**Bổ sung 2026-10-09 (V2):**
+- **Chuyển ngay với lỗi biết chắc:** sai key / hết credit → sang tầng sau tức thì. Chỉ lỗi
+  mạng / server chậm mới đợi timeout (API ~20–30s). Tránh trường hợp chờ cộng dồn
+  30s + 30s + 120s mỗi câu.
+- **Cầu dao (circuit breaker):** provider hết credit / lỗi liên tục → đánh dấu "hỏng"
+  trong `circuit_breaker_cooldown_s` (vài phút); các câu sau bỏ qua nó, không thử lại mỗi lần.
+- **Thông số riêng cho từng provider** (router biết khả năng của model):
+
+  | Provider | Timeout | Số chunk đưa vào | Ghi chú |
+  |---|---|---|---|
+  | Claude | ~30s | 5 | Primary |
+  | Gemini | ~30s | 5 | Fallback |
+  | Ollama Qwen | ~120s | **3** | `num_ctx` đặt rõ (quyết định 11), chỉ local |
+- Câu trả lời từ model dự phòng → UI báo cho người dùng (dựa vào `fallback_used`).
+
 ### 11. Ollama chỉ local/dev, tắt mặc định (chốt 2026-10-05, có số đo)
 Đo trên máy dev (Core Ultra 7 258V, không GPU NVIDIA) với `qwen2.5:7b`:
 **8.3 token/s khi sinh, 36.6 token/s khi đọc prompt** (prompt ngắn 35 token).
@@ -266,7 +286,11 @@ so với vài giây qua API. Câu trả lời thử còn bịa số liệu và c
 - Không làm fallback cho người dùng thật (chờ 1–2 phút thì extractive còn tốt hơn).
 - Không chạy được khi deploy gói free (HF Spaces / Railway).
 - Dùng để dev không tốn tiền và làm một dòng "local, $0" trong benchmark Tuần 6.
-- Config `ollama_enabled = False` mặc định, timeout riêng dài (~90s).
+- Giá trị thật ở máy dev: **mất mạng** thì Claude + Gemini cùng chết, Ollama vẫn chạy offline.
+- Config `ollama_enabled = False` mặc định, timeout riêng dài (~120s).
+- **Luôn đặt `num_ctx` rõ ràng** (vd 8192): context mặc định của Ollama nhỏ và nó **cắt
+  prompt mà không báo lỗi** (prompt RAG ~3.000 token).
+- Chỉ đưa **top 3 chunk** cho Ollama (prompt ngắn → nhanh hơn, không lo bị cắt).
 
 ### 12. Prompt và metadata (chốt 2026-10-05)
 - Đoạn trích đặt **trước**, bọc thẻ XML; câu hỏi đặt **sau** (khuyến nghị của Anthropic
@@ -290,6 +314,48 @@ so với vài giây qua API. Câu trả lời thử còn bịa số liệu và c
   theo chunk; segment nằm trong vùng overlap của 2 chunk cùng được tìm thấy thì gộp
   để không xuất hiện 2 lần với 2 ID.
 
+### 14. `public_mode` — demo công khai chỉ cho hỏi đáp (chốt 2026-10-09)
+Một công tắc trong config. `False` (máy dev): đủ tính năng. `True` (link công khai):
+chỉ hỏi đáp trên video đã nạp sẵn, mọi lớp bảo vệ tự bật.
+- **Tắt route nạp video và upload — chặn ở API**, không chỉ ẩn nút trên UI.
+- Video demo **nạp từ máy dev lên Qdrant Cloud** (cần thêm `qdrant_api_key` vào config).
+  Lý do: YouTube hay chặn IP của máy chủ cloud (`youtube-transcript-api`, `yt-dlp`).
+  Lúc hỏi đáp server không gọi YouTube lần nào (title + timestamp đã nằm trong payload).
+- **5 lớp chống tiêu tiền API**, từ ngoài vào trong:
+  1. Giới hạn mỗi phiên: ~10 câu, câu hỏi ≤ ~500 ký tự (dễ lách, chỉ chặn người dùng thường).
+  2. **Cache câu trả lời** — khóa gồm câu hỏi đã chuẩn hóa + model + phiên bản prompt.
+  3. **Chặn sớm:** điểm cosine của đoạn khớp nhất dưới `relevance_threshold` → trả
+     "không có trong video", không gọi LLM. Ngưỡng **lấy từ eval Tuần 6**, không đoán.
+     Dùng điểm dense (cosine), không dùng điểm RRF (chỉ phản ánh thứ hạng).
+  4. **Ngân sách theo ngày** `daily_budget_usd` (~$1 ≈ 100 câu): tính tiền từ token trong
+     `GenerationResult`; vượt → extractive tới hết ngày. Lưu tổng ra file (restart không về 0).
+  5. **Key demo riêng** trong workspace có giới hạn chi tiêu trên Anthropic Console —
+     **user tự làm**, lưới an toàn cuối cùng không phụ thuộc code.
+- **Chuẩn hóa URL (chống SSRF):** chỉ tách `video_id` 11 ký tự rồi **tự dựng lại**
+  `https://www.youtube.com/watch?v={id}`; không tách được → từ chối. Không bao giờ đưa
+  URL người dùng nhập cho `yt-dlp`. Áp dụng cả khi chạy local.
+- Demo: ưu tiên video **có phụ đề manual** + giấy phép **Creative Commons** (ghi nguồn);
+  3–5 nút câu hỏi mẫu lấy từ eval, có 1 câu không trả lời được; ô hiện bằng chứng.
+- Chống "demo tự hỏng theo thời gian": extractive luôn chạy, tên model trong config,
+  `/health` (kiểm tra Qdrant / model embedding / có key — **không gọi LLM**),
+  README ghi "Last verified: <ngày>".
+
+### 15. Giới hạn upload file (chốt 2026-10-09, chỉ khi `public_mode=False`)
+- `max_upload_mb` ~500MB–1GB (chốt số sau khi đo file thật). **200MB mặc định của
+  Streamlit quá nhỏ**: video 1080p 15 phút ≈ 500–600MB.
+- **Cho phép file âm thanh** (mp3/m4a/wav): Whisper chỉ cần audio, nhỏ hơn ~30 lần
+  (15 phút mp3 128kbps ≈ 14MB).
+- Thứ tự kiểm tra, rẻ trước: **kích thước → định dạng → độ dài ≤ 15 phút → SHA-256 → Whisper**.
+  (SHA-256 đọc cả file — không để file 5GB tới được bước này.)
+- Kiểm tra ở **cả Streamlit (`server.maxUploadSize`) lẫn FastAPI** (FastAPI không tự giới hạn).
+- **Xóa file tạm** sau khi xử lý, kể cả khi lỗi.
+
+### 16. Phạm vi: bỏ PDF RAG (chốt 2026-10-09)
+Không làm nhánh PDF. Lý do: làm loãng điểm khác biệt (citation tới giây trong video) và
+phình phạm vi 6 tuần. Nếu mở rộng sau này, hướng duy nhất đáng làm là **slide bài giảng
+đi kèm video** (citation `[Slide – trang N]` cạnh `[Video @ mm:ss]`) — chỉ cần thêm
+ingestion + một nhánh renderer.
+
 ---
 
 ## Known Issues
@@ -302,6 +368,15 @@ so với vài giây qua API. Câu trả lời thử còn bịa số liệu và c
 
 2. **Lỗi 2 (Line 10):** CMD dùng `src.youtube_rag.api.main:app` sai prefix.
    **Fix:** đổi thành `youtube_rag.api.main:app`.
+
+Việc deploy khác của Tuần 6 (quyết định 14):
+- **Chưa có `.dockerignore`.** Dockerfile hiện chỉ COPY `src/` + `pyproject.toml` + `uv.lock`
+  nên `.env` chưa lọt vào image — nhưng cả thư mục (kể cả `.env`, `.venv`) vẫn bị gửi làm
+  build context. Thêm `.dockerignore` để giữ an toàn khi Dockerfile thay đổi.
+- Dùng **torch bản chỉ CPU** (image nhẹ hơn nhiều), **tải sẵn bge-m3 vào image lúc build**,
+  nạp model lúc khởi động (tránh cold start vài phút).
+- Image `python:3.11-slim` **không có ffmpeg** (yt-dlp cần khi nạp video). Với
+  `public_mode` server không nạp video nên chỉ ảnh hưởng nếu bật ingest trên server.
 
 ### Cần xử lý ở Tuần 4
 - **`video_title` của YouTube đang rỗng** — chưa có code lấy tên video, citation đang
@@ -326,7 +401,8 @@ so với vài giây qua API. Câu trả lời thử còn bịa số liệu và c
 - **`deepmultilingualpunctuation` chưa cài** → caption auto luôn đi nhánh gap-based.
   Chưa test model này với tiếng Việt (việc còn lại của Tuần 2).
 - **Upload file mới có qua CLI.** Route upload, lưu file và player tua tới giây là Tuần 5.
-  Streamlit mặc định giới hạn 200MB/file.
+  Giới hạn 200MB mặc định của Streamlit **quá nhỏ** cho video 15 phút độ phân giải cao —
+  cần nâng lên ~500MB–1GB và cho phép file âm thanh (quyết định 15).
 
 ---
 
@@ -406,16 +482,26 @@ Generation **V1 — đúng trước** (checkpoint):
 - **Checkpoint: CLI → cited answers với [Title @ mm:ss], trỏ tới segment**
 
 Generation **V2 — bền** (cuối Tuần 4 / đầu Tuần 5 nếu trễ):
-- `router.py`: chuỗi dự phòng + retry + timeout (quyết định 10)
-- `providers/gemini.py` (+ dependency `google-genai`), `providers/ollama.py` (tắt mặc định)
-- Config: `gemini_api_key`, `gemini_model`, `ollama_enabled`, `ollama_url`, `ollama_model`,
-  timeout, thứ tự provider
+- `router.py`: chuỗi dự phòng + retry + timeout + chuyển ngay với lỗi biết chắc +
+  cầu dao + thông số riêng từng provider (quyết định 10)
+- `providers/gemini.py` (+ dependency `google-genai`), `providers/ollama.py` (tắt mặc định,
+  `num_ctx` rõ ràng, top 3 chunk — quyết định 11)
+- Config: `gemini_api_key`, `gemini_model`, `llm_fallback_order`, `llm_timeout_s`,
+  `circuit_breaker_cooldown_s`, `ollama_enabled`, `ollama_url`, `ollama_model`,
+  `ollama_timeout_s`, `ollama_num_ctx`, `ollama_top_k`
 
 ### Tuần 5 — FastAPI + Streamlit
 - `api/main.py`: routes /ingest /videos /query /videos/{id}
 - Route upload file video + lưu file để phát lại
 - Background tasks cho ingestion, job status polling (Whisper mất vài phút)
 - Streamlit UI: sidebar + chat + clickable citations + player tua tới giây (cho file)
+- Kiểm soát rủi ro (quyết định 14–15):
+  - `public_mode`: tắt route nạp video + upload **ở API**
+  - Chuẩn hóa URL YouTube (tách `video_id`, tự dựng link — chống SSRF)
+  - Giới hạn mỗi phiên (~10 câu, ≤ ~500 ký tự) + cache câu trả lời
+  - Giới hạn upload ~500MB–1GB, cho phép file âm thanh, kiểm tra ở UI + API, xóa file tạm
+  - Nút câu hỏi mẫu (có 1 câu không trả lời được), ô hiện bằng chứng, báo khi dùng model dự phòng
+  - Model dùng chung qua `st.cache_resource`
 - **Checkpoint: web app demo end-to-end**
 
 ### Tuần 6 — Eval + Deploy
@@ -429,6 +515,13 @@ Generation **V2 — bền** (cuối Tuần 4 / đầu Tuần 5 nếu trễ):
 - Bảng so sánh provider (Claude / Gemini / Ollama local): chất lượng, chi phí, độ trễ
 - Fix Dockerfile (2 lỗi đã biết), tạo docker-compose.yml
 - Deploy: Hugging Face Spaces hoặc Railway + Qdrant Cloud
+- Kiểm soát rủi ro (quyết định 14):
+  - Ngân sách theo ngày (lưu ra file) + ngưỡng chặn sớm lấy từ eval
+  - `.dockerignore`, torch CPU, bge-m3 tải sẵn vào image, nạp model lúc khởi động
+  - `qdrant_api_key` + nạp sẵn video demo (CC, có phụ đề manual) từ máy dev lên Qdrant Cloud
+  - `/health` (không gọi LLM) + "Last verified" trong README + video demo 2 phút
+- **Trước khi gửi link (user tự làm):** tạo workspace + key demo có giới hạn chi tiêu
+  trên Anthropic Console, dán vào Secrets của nền tảng
 - **Checkpoint: live demo link + eval numbers trong README**
 
 Login/auth **không nằm trong kế hoạch** — chỉ thêm nếu user quyết định mở rộng phạm vi.
