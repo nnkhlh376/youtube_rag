@@ -27,9 +27,10 @@ YouTube và file nằm chung một collection Qdrant. Citation YouTube là deep-
 của file là player trong app.
 
 **Repo:** https://github.com/nnkhlh376/youtube_rag  
-**Notion tracker:** https://app.notion.com/p/3e0dc1212648814f9fd0f656d9ce4fda  
-**Notion Tasks (database):** https://app.notion.com/p/e24ce64f9b294c1ca2fc919d467b2ea1 — cập nhật Status khi xong task
-(Notion chưa đồng bộ với SRS 2026-10-19 — task Gemini/Ollama/router giờ là "để sau".)
+**Theo dõi tiến độ: GitHub Project** https://github.com/users/nnkhlh376/projects/2 (từ 2026-10-19,
+thay Notion). Mỗi việc là một issue; milestone = tuần; label = ưu tiên SRS (`must`,
+`must-if-gate`, `should`, `could`, `deferred`) + khu vực (`area:*`); `user-task` = việc
+người dùng tự làm. Notion tracker cũ không còn cập nhật.
 
 ---
 
@@ -504,3 +505,6 @@ Login/auth **ngoài phạm vi** (FR-25, Won't).
    thì không làm; muốn thêm thì sửa SRS trước và hỏi người dùng.
 10. **pytest không bao giờ gọi API thật** (Claude, YouTube) — mock hết. Chạy thật dùng
     smoke set 5 câu để giữ ngân sách $20.
+11. **Mỗi PR gắn với issue**: thân PR có `Closes #N` cho issue nó hoàn thành (issue tự đóng
+    khi merge) hoặc `Refs #N` nếu chỉ làm một phần. Khi bắt đầu một issue, chuyển nó sang
+    "In Progress" trên GitHub Project. Việc mới phát sinh → tạo issue, gắn milestone + label.
