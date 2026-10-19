@@ -13,6 +13,12 @@ from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled
 
 from src.youtube_rag.ingestion import transcript
 
+
+@pytest.fixture(autouse=True)
+def offline_metadata(mocker):
+    """extract() fetches title/channel via yt-dlp after the transcript — keep it offline."""
+    return mocker.patch.object(transcript, "_fetch_youtube_metadata", return_value={})
+
 # ── _parse_video_id ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(
@@ -67,6 +73,7 @@ def test_extract_prefers_manually_created_captions(mocker) -> None:
     assert result.is_auto_generated is False
     assert result.video_id == "dQw4w9WgXcQ"
     assert result.source == "youtube"
+    assert result.language == "vi"   # first language in the default priority
     transcript_list.find_generated_transcript.assert_not_called()
 
 
@@ -107,12 +114,13 @@ def test_extract_falls_back_to_whisper_when_no_captions_exist(mocker) -> None:
     mocker.patch.object(transcript, "_probe_duration", return_value=120.0)  # 2 min, under cap
     whisper_segments = [transcript.Segment(start=0.0, end=1.0, text="hello")]
     mock_transcribe = mocker.patch.object(
-        transcript, "_transcribe", return_value=whisper_segments
+        transcript, "_transcribe", return_value=(whisper_segments, "en")
     )
 
     result = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
 
     assert result.segments == whisper_segments
+    assert result.language == "en"   # what Whisper detected
     assert result.caption_kind == "whisper"
     assert result.is_auto_generated is False
     assert result.source == "youtube"
@@ -143,12 +151,14 @@ def test_extract_file_transcribes_with_whisper_and_marks_source_file(mocker, tmp
     mocker.patch.object(transcript, "_probe_duration", return_value=216.0)
     whisper_segments = [transcript.Segment(start=0.0, end=6.0, text="In this video, ...")]
     mock_transcribe = mocker.patch.object(
-        transcript, "_transcribe", return_value=whisper_segments
+        transcript, "_transcribe", return_value=(whisper_segments, "en")
     )
 
     result = transcript.extract_file(video)
 
     assert result.segments == whisper_segments
+    assert result.duration_s == 216.0
+    assert result.language == "en"
     assert result.source == "file"
     assert result.caption_kind == "whisper"
     assert result.is_auto_generated is False
@@ -256,3 +266,142 @@ def test_extract_file_refuses_to_transcribe_when_duration_unknown(mocker, tmp_pa
         transcript.extract_file(garbage)
 
     mock_transcribe.assert_not_called()
+
+
+# ── metadata (FR-07) ─────────────────────────────────────────────────────────
+
+def _manual_captions(mocker) -> None:
+    fetched = mocker.Mock()
+    fetched.to_raw_data.return_value = _fake_raw_transcript()
+    manual = mocker.Mock()
+    manual.fetch.return_value = fetched
+    transcript_list = mocker.Mock()
+    transcript_list.find_manually_created_transcript.return_value = manual
+    api_instance = mocker.Mock()
+    api_instance.list.return_value = transcript_list
+    mocker.patch.object(transcript, "YouTubeTranscriptApi", return_value=api_instance)
+
+
+def test_extract_fills_title_channel_and_duration(mocker, offline_metadata) -> None:
+    _manual_captions(mocker)
+    offline_metadata.return_value = {
+        "title": "Bài 3: Attention", "channel": "ML Course", "duration_s": 1834,
+    }
+
+    result = transcript.extract("https://youtu.be/dQw4w9WgXcQ")
+
+    assert result.title == "Bài 3: Attention"
+    assert result.channel == "ML Course"
+    assert result.duration_s == 1834
+
+
+def test_extract_only_sends_a_rebuilt_url_to_yt_dlp(mocker, offline_metadata) -> None:
+    # The caller's string must never reach yt-dlp (SSRF): only the ID survives.
+    _manual_captions(mocker)
+
+    transcript.extract("https://youtu.be/dQw4w9WgXcQ?si=tracking&next=http://10.0.0.1/")
+
+    offline_metadata.assert_called_once_with("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+
+def test_fetch_metadata_maps_yt_dlp_fields(mocker) -> None:
+    mocker.stopall()   # undo the autouse stub; test the real function
+    ydl = mocker.MagicMock()
+    ydl.__enter__.return_value.extract_info.return_value = {
+        "title": "Intro to DL", "uploader": "MIT", "duration": 3010,
+    }
+    mocker.patch.object(transcript.yt_dlp, "YoutubeDL", return_value=ydl)
+
+    meta = transcript._fetch_youtube_metadata("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+    # No "channel" key → falls back to "uploader".
+    assert meta == {"title": "Intro to DL", "channel": "MIT", "duration_s": 3010}
+
+
+def test_fetch_metadata_failure_degrades_to_empty(mocker) -> None:
+    mocker.stopall()
+    ydl = mocker.MagicMock()
+    ydl.__enter__.return_value.extract_info.side_effect = transcript.yt_dlp.utils.DownloadError(
+        "Sign in to confirm you're not a bot"
+    )
+    mocker.patch.object(transcript.yt_dlp, "YoutubeDL", return_value=ydl)
+
+    assert transcript._fetch_youtube_metadata("https://www.youtube.com/watch?v=x") == {}
+
+
+# ── extract_many / extract_playlist (FR-01) ──────────────────────────────────
+
+def _fake_extract(failing: dict[str, Exception]):
+    def fake(url, lang_priority=None):
+        vid = transcript._parse_video_id(url)
+        if vid in failing:
+            raise failing[vid]
+        return transcript.Transcript(segments=[], video_id=vid, caption_kind="manual")
+    return fake
+
+
+def test_extract_many_skips_a_failing_video_and_records_why(mocker) -> None:
+    mocker.patch.object(
+        transcript, "extract",
+        side_effect=_fake_extract({"bbbbbbbbbbb": ValueError("Audio is 42.0 min")}),
+    )
+
+    result = transcript.extract_many([
+        "https://youtu.be/aaaaaaaaaaa",
+        "https://youtu.be/bbbbbbbbbbb",
+        "https://youtu.be/ccccccccccc",
+    ])
+
+    assert list(result.transcripts) == ["aaaaaaaaaaa", "ccccccccccc"]   # kept going after b
+    assert result.failed == {"bbbbbbbbbbb": "ValueError: Audio is 42.0 min"}
+
+
+def test_extract_many_records_unparseable_urls_and_skips_duplicates(mocker) -> None:
+    mock_extract = mocker.patch.object(transcript, "extract", side_effect=_fake_extract({}))
+
+    result = transcript.extract_many([
+        "https://youtu.be/aaaaaaaaaaa",
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa",   # same video, other URL form
+        "https://example.com/not-youtube",
+    ])
+
+    assert list(result.transcripts) == ["aaaaaaaaaaa"]
+    assert mock_extract.call_count == 1
+    assert "https://example.com/not-youtube" in result.failed
+
+
+def test_extract_playlist_extracts_each_video_and_collects_failures(mocker) -> None:
+    mock_ids = mocker.patch.object(
+        transcript, "_playlist_video_ids", return_value=["aaaaaaaaaaa", "bbbbbbbbbbb"]
+    )
+    mocker.patch.object(
+        transcript, "extract",
+        side_effect=_fake_extract({"aaaaaaaaaaa": RuntimeError("Video unavailable")}),
+    )
+
+    result = transcript.extract_playlist(
+        "https://www.youtube.com/watch?v=zzzzzzzzzzz&list=PLabc123_-x&index=2"
+    )
+
+    # Only the playlist ID is kept; the URL handed to yt-dlp is rebuilt.
+    mock_ids.assert_called_once_with("https://www.youtube.com/playlist?list=PLabc123_-x")
+    assert list(result.transcripts) == ["bbbbbbbbbbb"]
+    assert result.failed == {"aaaaaaaaaaa": "RuntimeError: Video unavailable"}
+
+
+def test_extract_playlist_rejects_a_url_without_a_playlist_id() -> None:
+    with pytest.raises(ValueError, match="playlist ID"):
+        transcript.extract_playlist("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+
+def test_short_error_flattens_and_truncates_long_messages() -> None:
+    exc = RuntimeError(
+        "Could not retrieve a transcript!\n\nThe video is no longer available\n\n" + "x" * 500
+    )
+
+    text = transcript.short_error(exc)
+
+    assert "\n" not in text
+    assert text.startswith("RuntimeError: Could not retrieve a transcript! The video is no longer")
+    assert len(text) == 200
+    assert text.endswith("…")

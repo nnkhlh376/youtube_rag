@@ -44,14 +44,14 @@ def main() -> None:
     if args.prompt:
         print(f"Using initial_prompt: {args.prompt!r}")
     start = time.monotonic()
-    segments = _transcribe(audio_path, args.prompt)
+    segments, language = _transcribe(audio_path, args.prompt)
     elapsed = time.monotonic() - start
 
     for s in segments:
         minutes, seconds = divmod(int(s.start), 60)
         print(f"[{minutes:02d}:{seconds:02d}]  {s.text}")
 
-    print(f"\n— {len(segments)} segments, {elapsed:.1f}s to transcribe —")
+    print(f"\n— {len(segments)} segments, language={language}, {elapsed:.1f}s to transcribe —")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,8 @@ YouTube videos and local files share one collection; the "source" payload
 field ("youtube" | "file") tells them apart for filtering and citation links.
 
 Usage (dev CLI):
-    python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..."
+    python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..." [...]
+    python -m src.youtube_rag.retrieval.vectorstore ingest-playlist "https://youtube.com/playlist?list=..."
     python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:/path/to/video.mp4"
     python -m src.youtube_rag.retrieval.vectorstore search "your question"
     python -m src.youtube_rag.retrieval.vectorstore info
@@ -29,7 +30,7 @@ from src.youtube_rag.config import settings
 from src.youtube_rag.ingestion.chunker import Chunk
 
 if TYPE_CHECKING:
-    from src.youtube_rag.ingestion.transcript import Transcript
+    from src.youtube_rag.ingestion.transcript import BatchResult, Transcript
 
 logger = logging.getLogger(__name__)
 
@@ -242,13 +243,14 @@ def _mmss(seconds: float) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def _index_transcript(t: Transcript) -> None:
-    """Dev-only pipeline glue: clean → chunk → embed → upsert.
+def _index_transcript(t: Transcript) -> int:
+    """Dev-only pipeline glue: clean → chunk → embed → upsert → catalog.
 
-    Week 5 moves this behind the /ingest API route; it lives here for now so
-    the Week 3 checkpoint is runnable from one command.
+    Returns the number of chunks written (0 if the transcript produced none).
+    Week 7 moves this behind the /ingest API route; it lives here for now so
+    ingestion is runnable from one command.
     """
-    from src.youtube_rag.ingestion import chunker, cleaner
+    from src.youtube_rag.ingestion import catalog, chunker, cleaner
     from src.youtube_rag.retrieval import embedder
 
     # Only auto captions need punctuation restored — running it on manual
@@ -258,18 +260,47 @@ def _index_transcript(t: Transcript) -> None:
         segments, video_id=t.video_id, video_title=t.title, source=t.source
     )
     if not chunks:
-        print("No chunks produced — nothing to index.")
-        return
+        print(f"No chunks produced for video={t.video_id} — nothing to index.")
+        return 0
 
     vectors = embedder.embed_texts([c.text for c in chunks])
     create_collection()
     delete_video(t.video_id)   # clear stale points before re-indexing
     written = upsert_chunks(chunks, vectors)
+    catalog.upsert_video(t)
     print(
-        f"Indexed {written} chunks for video={t.video_id} "
-        f"(source={t.source}, captions={t.caption_kind}, "
+        f"Indexed {written} chunks for video={t.video_id} {t.title!r} "
+        f"(source={t.source}, captions={t.caption_kind}, lang={t.language or '?'}, "
         f"{len(t.segments)} segments → {len(segments)} after cleaning)."
     )
+    return written
+
+
+def _index_batch(batch: BatchResult) -> bool:
+    """Index every extracted transcript, then report what failed and why.
+
+    A video that fails to index (or yields no chunks) joins the extraction
+    failures instead of aborting the rest. Returns True only if all succeeded.
+    """
+    from src.youtube_rag.ingestion.transcript import short_error
+
+    failed = dict(batch.failed)
+    indexed = 0
+    for video_id, t in batch.transcripts.items():
+        try:
+            if _index_transcript(t):
+                indexed += 1
+            else:
+                failed[video_id] = "no chunks produced (empty transcript?)"
+        except Exception as exc:  # batch boundary: reported below
+            failed[video_id] = short_error(exc)
+
+    print(f"\nIndexed {indexed}/{indexed + len(failed)} videos.")
+    if failed:
+        print(f"Skipped {len(failed)}:")
+        for video_id, reason in failed.items():
+            print(f"  - {video_id}: {reason}")
+    return not failed
 
 
 def _cli_search(question: str, top_k: int = 5) -> None:
@@ -306,7 +337,9 @@ if __name__ == "__main__":
     command = args[0] if args else "info"
 
     if command == "ingest" and len(args) >= 2:
-        _index_transcript(transcript.extract(args[1]))
+        sys.exit(0 if _index_batch(transcript.extract_many(args[1:])) else 1)
+    elif command == "ingest-playlist" and len(args) >= 2:
+        sys.exit(0 if _index_batch(transcript.extract_playlist(args[1])) else 1)
     elif command == "ingest-file" and len(args) >= 2:
         _index_transcript(transcript.extract_file(args[1]))
     elif command == "search" and len(args) >= 2:
@@ -324,7 +357,8 @@ if __name__ == "__main__":
     else:
         print(
             "Usage:\n"
-            "  python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url>\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url> [...]\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore ingest-playlist <playlist_url>\n"
             "  python -m src.youtube_rag.retrieval.vectorstore ingest-file <video_file>\n"
             "  python -m src.youtube_rag.retrieval.vectorstore search <question>\n"
             "  python -m src.youtube_rag.retrieval.vectorstore info"

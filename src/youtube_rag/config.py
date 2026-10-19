@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "youtube_rag"
 
+    # ── Catalog ───────────────────────────────────────────────────────────────
+    # One SQLite row per video (title, channel, duration, language). data/ is gitignored.
+    catalog_path: str = "data/catalog.sqlite"
+
     # ── Chunking ──────────────────────────────────────────────────────────────
     chunk_size_tokens: int = 512
     chunk_overlap_pct: float = 0.12      # 12 % of chunk_size_tokens
