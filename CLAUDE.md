@@ -51,8 +51,8 @@ với timestamp riêng cho từng chunk. 57 test pass.
 **Hiện hệ thống chỉ TÌM đoạn liên quan, chưa TRẢ LỜI** — RAG thường là việc của Tuần 4.
 
 **Việc còn sót của Tuần 1–3** (dọn trong Tuần 4, cũng có trên Notion):
-- `extract_playlist()` chưa có test, chưa từng chạy thật — **giờ là FR-01 (Must)**,
-  phải bỏ qua video lỗi và báo cáo cuối thay vì dừng cả playlist.
+- ~~`extract_playlist()` chưa có test~~ — đã có test + bỏ qua video lỗi (#33); còn chạy
+  thật trên playlist kho ML/DL khi chọn xong video (#31).
 - Lỗi video private / bị xóa / giới hạn tuổi chưa được xử lý: docstring của `extract()`
   nói raise `RuntimeError` nhưng code không bắt gì — lỗi gốc của yt-dlp / YouTube API văng thẳng ra.
 - Whisper fallback cho video YouTube **không có caption** chưa chạy thật lần nào
@@ -90,7 +90,7 @@ youtube-rag/
 │       │   ├── transcript.py          ← ĐÃ CÓ: Transcript type, extract() (YouTube), extract_file() (file)
 │       │   ├── cleaner.py             ← ĐÃ CÓ: cleaning + punctuation restoration + gap fallback
 │       │   ├── chunker.py             ← ĐÃ CÓ: Chunk dataclass + sliding window 512 token
-│       │   └── catalog.py             ← TODO Tuần 4: catalog SQLite (FR-07); tóm tắt video (FR-28, sau cổng)
+│       │   └── catalog.py             ← ĐÃ CÓ: catalog SQLite (FR-07); cột summary chờ FR-28 (sau cổng)
 │       ├── retrieval/
 │       │   ├── __init__.py
 │       │   ├── embedder.py            ← ĐÃ CÓ: bge-m3 local, embed_texts() / embed_query()
@@ -118,7 +118,8 @@ youtube-rag/
 │   ├── test_cleaner.py
 │   ├── test_chunker.py
 │   ├── test_embedder.py
-│   └── test_vectorstore.py
+│   ├── test_vectorstore.py
+│   └── test_catalog.py
 ├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
 │   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
 │   ├── manual_check_captions_available.py
@@ -229,8 +230,17 @@ class Transcript:
     caption_kind: str          # "manual" | "auto" | "whisper"
     source: str = "youtube"    # "youtube" | "file"
     title: str = ""
+    channel: str = ""          # thêm 2026-10-19 (FR-07)
+    duration_s: float | None = None
+    language: str = ""         # mã ngôn ngữ phụ đề, hoặc ngôn ngữ Whisper phát hiện
     # property is_auto_generated → True chỉ khi caption_kind == "auto"
 ```
+Tên, kênh, thời lượng của video YouTube lấy bằng yt-dlp (không tải video) **sau** khi có
+transcript; lỗi yt-dlp ở bước này chỉ cảnh báo (citation hiện video_id), không làm hỏng
+cả lần nạp. Mọi lời gọi yt-dlp dùng URL **dựng lại từ ID** (`watch_url()`, quyết định 14).
+
+`extract_many(urls)` / `extract_playlist(url)` trả `BatchResult(transcripts, failed)`:
+một video lỗi được ghi lại kèm lý do, **không** dừng cả lô (FR-01).
 **Luôn gọi** `cleaner.clean(t.segments, is_auto_generated=t.is_auto_generated)`.
 Không dùng giá trị mặc định `True`: caption manual và output Whisper đã có dấu câu,
 chạy restoration lên chúng sẽ phá ranh giới câu thật.
@@ -387,8 +397,8 @@ Việc deploy khác của Tuần 7:
   video trên server nên chỉ ảnh hưởng nếu bật ingest trên server.
 
 ### Cần xử lý ở Tuần 4
-- **`video_title` của YouTube đang rỗng** — chưa có code lấy tên video, citation đang
-  hiện `video_id`. Cần cho format `[Tên video @ mm:ss]` và cho catalog (FR-07).
+- ~~`video_title` của YouTube đang rỗng~~ — đã lấy bằng yt-dlp + lưu catalog (#34).
+  Các video đã nạp trước đó vẫn có title rỗng trong Qdrant tới khi nạp lại.
 - **Lỗi nhận dạng giọng nói làm hại BM25.** Whisper nghe "Claude" thành "Clot", caption
   auto nghe "dev" thành "đép". Dense search vẫn tìm đúng (so nghĩa), nhưng BM25 so từ
   khóa chính xác sẽ trượt. Có thể dùng `whisper_prompt` để gợi ý từ vựng.
@@ -428,9 +438,11 @@ docker run -d --name qdrant --restart unless-stopped -p 6333:6333 -p 6334:6334 -
 uv run python -m src.youtube_rag.ingestion.transcript "https://youtube.com/watch?v=dQw4w9WgXcQ"
 uv run python -m src.youtube_rag.ingestion.transcript "C:\path\video.mp4"
 
-# Ingest + search (dev CLI)
-uv run python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..."
+# Ingest + search (dev CLI) — ingest/ingest-playlist in báo cáo video lỗi ở cuối
+uv run python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..." "https://youtu.be/..."
+uv run python -m src.youtube_rag.retrieval.vectorstore ingest-playlist "https://youtube.com/playlist?list=..."
 uv run python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:\path\video.mp4"
+uv run python -m src.youtube_rag.ingestion.catalog     # liệt kê catalog (data/catalog.sqlite)
 uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi"
 uv run python -m src.youtube_rag.retrieval.vectorstore info
 
