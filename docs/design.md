@@ -48,8 +48,8 @@ knowledge outside the corpus, general document (PDF) Q&A, videos longer than
 ## 2. Architecture
 
 Ingestion runs once per video. Question answering has two configurations that
-share retrieval and citation rendering: **plain RAG** (always built; the
-baseline) and an **agent** (built only if the Week 5 gate passes, §10).
+share retrieval and citation rendering: an **agent** (the target) and **plain
+RAG** (built first; the baseline and the fallback product, §10).
 
 ```mermaid
 flowchart LR
@@ -82,11 +82,11 @@ flowchart LR
 | Chunking | `ingestion/chunker.py` | Built |
 | Embeddings (bge-m3, local) | `retrieval/embedder.py` | Built |
 | Vector store (Qdrant) | `retrieval/vectorstore.py` | Built |
-| Catalog (SQLite), playlist ingestion | `ingestion/catalog.py` | Designed (Week 4) |
-| Hybrid retrieval (sparse + RRF) | `retrieval/hybrid.py` | Designed (Week 4) |
-| Plain RAG answering + guardrail + renderer | `generation/` | Designed (Week 4) |
+| Catalog (SQLite), playlist ingestion | `ingestion/catalog.py` | Built (Week 4) |
+| Hybrid retrieval (sparse + RRF) | `retrieval/hybrid.py` | Designed (Week 5) |
+| Plain RAG answering + guardrail + renderer | `generation/` | Designed (Week 5) |
 | Evaluation | `eval/` | Designed (Week 5) |
-| Agent (4 tools) | `agent/` | Designed (Week 6, if gate passes) |
+| Agent (4 tools) | `agent/` | Designed (Week 6) |
 | API + UI | `api/`, Streamlit | Designed (Week 7) |
 | Multi-provider router | — | Deferred (§6.4) |
 
@@ -216,7 +216,7 @@ candidates, but it is off by default; it has to earn its latency in the eval.
 
 ---
 
-## 5. Answering — Designed (Week 4)
+## 5. Answering — Designed (Week 5)
 
 ### 5.1 The contract: the LLM never writes a source
 
@@ -313,9 +313,9 @@ agent answer (NFR-07) possible.
 
 ---
 
-## 6. Agent — Designed (Week 6, only if the gate passes)
+## 6. Agent — Designed (Week 6)
 
-### 6.1 Why an agent, and why only after a gate
+### 6.1 Why an agent, and why plain RAG is still built first
 
 Plain RAG retrieves once. For a comparison question ("how do lectures 2 and 5
 differ on tokenization?") the top 5 chunks can easily all come from one video,
@@ -323,10 +323,12 @@ leaving the other side of the comparison without evidence. An agent can
 search, notice what's missing, and search again with a video filter.
 
 But an agent costs 3–5× more per question, is slower and harder to debug. So
-it is built only if the Week 5 baseline shows plain RAG is actually weak on
-multi-video questions *and* the schedule allows (§10). If the agent then
-doesn't beat the baseline, that result is reported with trace-based analysis —
-it is still an answer to the project's research question.
+plain RAG is built first: it shares hybrid retrieval, the citation contract,
+the guardrail, the renderer, the extractive fallback and tracing with the agent,
+so it costs about one extra function — and it gives the eval a baseline and the
+demo a fallback if the agent slips (§10). If the agent doesn't beat the
+baseline, that result is reported with trace-based analysis — it is still an
+answer to the project's research question.
 
 ### 6.2 Four tools
 
@@ -418,7 +420,7 @@ prompt (3 chunks) helps both speed and truncation.
 | Decision | Rejected alternatives | Why |
 |---|---|---|
 | Build the pipeline and agent harness by hand | LangChain, LlamaIndex, agent frameworks | Every stage visible, testable and debuggable; the point is to understand RAG and agents, not configure them |
-| Plain RAG first, agent after a data-driven gate | Agent from the start | The worst case is still a finished, evaluated product; the agent is built only if the baseline shows a need |
+| Agent as the goal, plain RAG built first as baseline | Agent only; plain RAG only; a Week 5 go/no-go gate (used until Oct 25) | Plain RAG shares ~80% of its parts with the agent, so it is nearly free; it makes the agent's gain measurable and keeps a finished product if the agent slips |
 | Local bge-m3 embeddings | OpenAI embeddings | Free, multilingual, cross-language matching, no data leaves the machine |
 | Hybrid dense + sparse + RRF | Dense only | Names and jargon need exact matching; RRF needs no score calibration |
 | Reranker off by default | Always on | Must earn its latency in the eval |
@@ -473,7 +475,7 @@ out-of-corpus questions).
 | Abstention | Out-of-corpus questions answered with `insufficient_context` |
 | Cost and speed | Tool calls, latency, cost per question — from the trace |
 
-**Configurations:** plain RAG (baseline) and, if built, the agent — compared on
+**Configurations:** plain RAG (baseline) and the agent — compared on
 answers. Dense vs. hybrid and with vs. without the reranker are compared on
 retrieval metrics only, which cost nothing. A 5-question smoke set runs after
 code changes; the full set runs about twice (~$4 per run). A ~10-question
@@ -491,18 +493,16 @@ agent answer, ~$0.01 per judged answer.
 ```mermaid
 flowchart TD
     W13["Weeks 1–3 ✅<br/>Transcript, cleaning, chunking, bge-m3, Qdrant"] --> W4
-    W4["Week 4<br/>Plain RAG: hybrid retrieval, ID-based citations,<br/>extractive fallback, catalog, playlist ingestion"] --> W5
-    W5["Week 5<br/>~50-question eval, baseline numbers"] --> G{"Gate: on schedule AND<br/>baseline weak on<br/>multi-video questions?"}
-    G -->|Yes| A6["Week 6<br/>Agent with 4 tools,<br/>compared to baseline"]
-    G -->|No| B6["Week 6<br/>Improve plain RAG<br/>from eval findings"]
-    A6 --> W7
-    B6 --> W7
+    W4["Week 4<br/>Catalog, playlist ingestion"] --> W5
+    W5["Week 5<br/>Plain RAG baseline: hybrid retrieval, ID-based<br/>citations, extractive fallback, tracing<br/>+ ~50-question eval, baseline numbers"] --> W6
+    W6["Week 6<br/>Agent with 4 tools + video summaries,<br/>compared to baseline"] --> W7
     W7["Week 7<br/>UI, Hugging Face Spaces demo,<br/>README with eval table"]
 ```
 
-Cut order if the schedule slips: multi-turn chat → Streamlit UI (CLI links
-still satisfy the citation use case) → per-video filtering → reranker →
-segment-level citations → agent.
+Moved to "later" up front: multi-turn chat, per-video filtering, the reranker
+and segment-level citations. If the schedule still slips, the Streamlit UI goes
+next (CLI links still satisfy the citation use case). Neither the agent nor plain
+RAG is on the cut list; if the agent slips, the demo and README use plain RAG.
 
 ---
 
@@ -525,7 +525,7 @@ segment-level citations → agent.
 
 - Sparse retrieval: an in-process BM25 library vs. Qdrant's native sparse
   vectors — and how to tokenize Vietnamese (syllables vs. words).
-- The exact list of corpus videos (chosen in Week 4 against the criteria in §9).
+- ~~The exact list of corpus videos~~ — chosen Oct 26: see [corpus.md](corpus.md).
 - If segment-level citations are built: one running ID sequence across the
   prompt or per chunk, and de-duplicating segments that appear in two
   overlapping retrieved chunks.

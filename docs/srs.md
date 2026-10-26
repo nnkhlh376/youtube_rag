@@ -1,6 +1,6 @@
 # SRS – YouTube RAG Agent đa video
 
-Oct 17, 2026 · @Linh — cập nhật Oct 19, 2026 (sửa thiết kế trích dẫn, khuôn eval, lộ trình bậc thang, chốt các câu hỏi mở)
+Oct 17, 2026 · @Linh — cập nhật Oct 19, 2026 (sửa thiết kế trích dẫn, khuôn eval, lộ trình bậc thang, chốt các câu hỏi mở); Oct 25, 2026 (chốt agentic RAG là mục tiêu, bỏ cổng tuần 5)
 
 ## 1. Giới thiệu
 
@@ -14,7 +14,7 @@ YouTube RAG Agent là trợ lý hỏi đáp trên một kho nhiều video YouTub
 
 ### 1.2 Phạm vi
 
-Trong phạm vi: lấy và xử lý transcript, nạp kho video từ playlist, truy xuất hybrid, hỏi đáp RAG thường trên kho, hỏi đáp xuyên nhiều video qua một agent (nếu qua cổng tuần 5, xem mục 7), trích dẫn timestamp, bộ eval tự động, API và giao diện tối giản, deploy bản demo. Nạp file video local (mp4…) qua Whisper đã có từ tuần 3 và được giữ ở mức Could.
+Trong phạm vi: lấy và xử lý transcript, nạp kho video từ playlist, truy xuất hybrid, hỏi đáp RAG thường trên kho, hỏi đáp xuyên nhiều video qua một agent (agentic RAG, mục tiêu chính của sản phẩm), trích dẫn timestamp, bộ eval tự động, API và giao diện tối giản, deploy bản demo. Nạp file video local (mp4…) qua Whisper đã có từ tuần 3 và được giữ ở mức Could.
 
 Ngoài phạm vi: đăng nhập và tài khoản người dùng, hệ thống nhiều agent, trả lời bằng kiến thức ngoài kho video, hỏi đáp trên tài liệu PDF.
 
@@ -23,7 +23,7 @@ Ngoài phạm vi: đăng nhập và tài khoản người dùng, hệ thống nh
 | Thuật ngữ | Nghĩa trong tài liệu này |
 | --- | --- |
 | RAG | Truy xuất đoạn văn bản liên quan rồi đưa cho LLM để trả lời dựa trên đó |
-| RAG thường | Pipeline cố định: một lần truy xuất hybrid, một lần gọi LLM. Là baseline của eval |
+| RAG thường | Pipeline cố định: một lần truy xuất hybrid, một lần gọi LLM. Là baseline của eval và lưới an toàn khi agent chưa xong |
 | Agent | LLM tự quyết định gọi tool nào, mấy lần, trước khi trả lời |
 | Tool | Một hàm agent được phép gọi, ví dụ tìm kiếm trong kho |
 | Harness | Phần khung bao quanh LLM: vòng lặp, tool, giới hạn bước, guardrail, trace |
@@ -68,12 +68,13 @@ Video bài giảng thường dài và nằm rải rác trong một playlist, nê
 
 - Kho là **10–20 video bài giảng Machine Learning / Deep Learning, cả tiếng Việt và tiếng Anh**, có chủ đề lặp lại giữa các bài (overfitting, gradient descent, attention…) để có câu hỏi xuyên nhiều video.
 - Ưu tiên video có phụ đề sẵn (tốt nhất là phụ đề do người làm, không phải phụ đề tự động) và có giấy phép cho phép dùng lại, ví dụ MIT OpenCourseWare (CC BY-NC-SA). Video không có phụ đề dùng Whisper trong giới hạn 15 phút.
+- Kho đã chọn (Oct 26, 2026), danh sách ở [corpus.md](corpus.md): 20 video, khoảng 3.8 giờ. Gồm 10 video Andrew Ng (tiếng Anh), 5 video thầy Thân Quang Khoát và 5 video Gà AI (tiếng Việt). Ba nguồn cùng giảng 4 chủ đề: hàm mất mát, gradient descent, hồi quy tuyến tính, overfitting và regularization. Cả 20 video chỉ có phụ đề tự động và không có giấy phép mở; demo phi thương mại, ghi nguồn và dẫn link về video gốc.
 - Người dùng hỏi bằng tiếng Việt hoặc tiếng Anh, kể cả hỏi bằng ngôn ngữ này về video ngôn ngữ kia. Câu trả lời dùng ngôn ngữ của câu hỏi.
 - Người dùng hỏi về nội dung có trong kho; câu ngoài kho được xử lý bằng từ chối (FR-15).
 
 ## 3. Yêu cầu chức năng
 
-Sản phẩm có 5 use case cho 3 tác nhân. 18 yêu cầu Must tạo thành bản tối thiểu (RAG thường + eval) để demo và đo baseline; 3 yêu cầu "Must nếu qua cổng" dành cho agent, chỉ làm khi qua cổng cuối tuần 5 (mục 7); Should và Could chỉ làm khi còn thời gian.
+Sản phẩm có 5 use case cho 3 tác nhân. Sản phẩm đích là agentic RAG. 18 yêu cầu Must tạo thành RAG thường + eval, vừa là baseline vừa là bản demo dự phòng; 3 yêu cầu Must còn lại (FR-18, FR-27, FR-28) là agent, làm ở tuần 6 (mục 7); Should và Could chỉ làm khi còn thời gian.
 
 ### 3.1 Tác nhân và use case
 
@@ -130,17 +131,17 @@ Hậu điều kiện: một bản trace của lần chạy được ghi lại (F
 | FR-15 | Hỏi đáp | Nói rõ "không có trong kho" khi không tìm thấy bằng chứng | Must |
 | FR-16 | Hỏi đáp | Giới hạn câu hỏi trong các video người dùng chọn | Should |
 | FR-17 | Harness | Ghi trace mỗi lần chạy (RAG thường và agent: các bước, kết quả, thời gian, token, chi phí, phiên bản model và prompt) ra JSONL | Must |
-| FR-18 | Harness | Giới hạn số bước gọi tool và cắt bớt kết quả tool dài | Must nếu qua cổng |
+| FR-18 | Harness | Giới hạn số bước gọi tool và cắt bớt kết quả tool dài | Must |
 | FR-19 | Eval | Chạy toàn bộ eval bằng một lệnh, xuất bảng kết quả | Must |
-| FR-20 | Eval | Chạy và so sánh nhiều cấu hình đã có: RAG thường, agent (nếu qua cổng), dense so với hybrid, có hoặc không reranker | Must |
+| FR-20 | Eval | Chạy và so sánh nhiều cấu hình đã có: RAG thường, agent, dense so với hybrid, có hoặc không reranker | Must |
 | FR-21 | Eval | Chạy tập con eval nhỏ trong pytest để phát hiện hồi quy (chỉ số truy xuất, không gọi LLM) | Should |
 | FR-22 | Giao diện | API FastAPI cho nạp kho và hỏi đáp | Must |
 | FR-23 | Giao diện | UI Streamlit hiển thị câu trả lời và link timestamp bấm được | Should |
 | FR-24 | Giao diện | Hội thoại nhiều lượt, nhớ câu hỏi trước | Could |
 | FR-25 | Giao diện | Đăng nhập và tài khoản người dùng | Won't |
 | FR-26 | Hỏi đáp | Hỏi đáp RAG thường: một lần truy xuất hybrid, một lần gọi LLM, trích dẫn qua ID đoạn. Là sản phẩm tối thiểu và baseline của eval | Must |
-| FR-27 | Hỏi đáp | Agent trả lời câu hỏi bằng 4 tool (mục 5.3) | Must nếu qua cổng |
-| FR-28 | Nạp kho | Tạo sẵn bản tóm tắt cho mỗi video lúc nạp. Tóm tắt chỉ dùng để định hướng tìm kiếm, không được dùng làm bằng chứng trích dẫn | Must nếu qua cổng |
+| FR-27 | Hỏi đáp | Agent trả lời câu hỏi bằng 4 tool (mục 5.3) | Must |
+| FR-28 | Nạp kho | Tạo sẵn bản tóm tắt cho mỗi video lúc nạp. Tóm tắt chỉ dùng để định hướng tìm kiếm, không được dùng làm bằng chứng trích dẫn | Must |
 | FR-29 | Hỏi đáp | Trích dẫn tới segment bên trong chunk (thay vì đầu chunk) để link nhảy sát chỗ nói | Should |
 | FR-30 | Nạp kho | Nạp file video local (mp4…) qua Whisper | Could (đã có) |
 
@@ -163,7 +164,7 @@ Yêu cầu quan trọng nhất là trích dẫn không được sai; các mục 
 
 ## 5. Thiết kế hệ thống
 
-Hệ thống có ba lớp: nạp dữ liệu, kho gồm Qdrant và catalog SQLite, và lớp hỏi đáp gồm RAG thường (luôn có) và agent harness tự viết (sau cổng tuần 5), không dùng framework để hiểu rõ từng phần.
+Hệ thống có ba lớp: nạp dữ liệu, kho gồm Qdrant và catalog SQLite, và lớp hỏi đáp gồm RAG thường (baseline, luôn có) và agent harness tự viết (tuần 6), không dùng framework để hiểu rõ từng phần.
 
 ```mermaid
 flowchart LR
@@ -236,7 +237,7 @@ Kết quả của `list_videos` và `get_video_summary` không có ID đoạn, n
 
 ## 6. Kế hoạch đánh giá
 
-Kiểm thử theo mô hình chữ V có bốn mức, mỗi mức đối chiếu với một tầng của tài liệu. Bộ eval là mức hệ thống, được dựng ở tuần 5 để đo baseline RAG thường; nếu qua cổng, tuần 6 dùng chính bộ này để chứng minh agent tốt hơn (hoặc không) bằng số liệu.
+Kiểm thử theo mô hình chữ V có bốn mức, mỗi mức đối chiếu với một tầng của tài liệu. Bộ eval là mức hệ thống, được dựng ở tuần 5 để đo baseline RAG thường; tuần 6 dùng chính bộ này để chứng minh agent tốt hơn (hoặc không) bằng số liệu.
 
 ### 6.1 Các mức kiểm thử
 
@@ -273,40 +274,37 @@ Khoảng 50 câu, lưu dạng JSONL trong repo, gồm cả tiếng Việt và ti
 ### 6.4 Cấu hình so sánh
 
 1. Baseline: RAG thường, một lần truy xuất hybrid, không agent.
-2. Agent với 4 tool (nếu qua cổng tuần 5).
+2. Agent với 4 tool.
 3. Ablation: chỉ dense so với hybrid; có và không reranker. Đo bằng chỉ số truy xuất nên không tốn chi phí LLM.
 
 Chỉ so sánh câu trả lời (tốn chi phí) giữa baseline và agent. Ước tính mỗi lần chạy đủ bộ eval khoảng 4 USD; dự kiến chạy đủ 2 lần, các lần sửa code dùng smoke set. Kết quả là một bảng so sánh các cấu hình theo chỉ số ở 6.3, đặt trong README. Một tập con khoảng 10 câu chạy trong pytest chỉ với chỉ số truy xuất, không gọi LLM (FR-21).
 
 ## 7. Kế hoạch triển khai
 
-Sản phẩm làm trong 7 tuần, chia hai giai đoạn: tuần 1–3 dựng pipeline (đã qua checkpoint), tuần 4–7 làm hỏi đáp có eval theo bậc thang: RAG thường trước, agent sau một cổng kiểm tra. Bậc thang đảm bảo trường hợp xấu nhất (hết thời gian hoặc ngân sách) vẫn có một sản phẩm hoàn chỉnh có eval và demo.
+Sản phẩm làm trong 7 tuần, chia hai giai đoạn: tuần 1–3 dựng pipeline (đã qua checkpoint), tuần 4–7 làm agentic RAG có eval. Thứ tự xây: RAG thường trước (baseline, dùng chung hybrid, trích dẫn, extractive, trace với agent), agent sau. Không còn cổng kiểm tra: agent là mục tiêu đã chốt (Oct 25, 2026). RAG thường là lưới an toàn: trường hợp xấu nhất (hết thời gian hoặc ngân sách) vẫn có một sản phẩm hoàn chỉnh có eval và demo.
 
 ```mermaid
 flowchart TD
     W13["Tuần 1–3 ✅<br/>Transcript, làm sạch, chunk, bge-m3, Qdrant"] --> W4
-    W4["Tuần 4<br/>RAG thường hoàn chỉnh (FR-26): hybrid,<br/>trích dẫn qua ID, extractive, catalog, nạp playlist"] --> W5
-    W5["Tuần 5<br/>Bộ eval 50 câu + đo baseline"] --> G{"Cổng cuối tuần 5:<br/>đúng tiến độ VÀ baseline<br/>yếu ở câu nhiều video?"}
-    G -->|Có| A6["Tuần 6<br/>Agent 4 tool + tóm tắt video<br/>+ so sánh với baseline"]
-    G -->|Không| B6["Tuần 6<br/>Cải thiện RAG thường<br/>theo kết quả eval"]
-    A6 --> W7
-    B6 --> W7
+    W4["Tuần 4<br/>Catalog + nạp playlist (FR-01, FR-07)"] --> W5
+    W5["Tuần 5<br/>RAG thường làm baseline (FR-26): hybrid,<br/>trích dẫn qua ID, extractive, trace<br/>+ bộ eval 50 câu, đo baseline"] --> W6
+    W6["Tuần 6<br/>Agent 4 tool + tóm tắt video<br/>+ so sánh với baseline"] --> W7
     W7["Tuần 7<br/>UI + deploy HF Spaces + README có bảng eval"]
 ```
 
-Nếu agent không hơn baseline, kết quả đó vẫn được báo cáo trong README kèm phân tích từ trace. Việc tồn của tuần 1–3 (ví dụ test cho nạp playlist) được dọn trong tuần 4.
+Nếu agent không hơn baseline, kết quả đó vẫn được báo cáo trong README kèm phân tích từ trace. Việc tồn của tuần 1–4 được dọn trong tuần 5.
 
-Thứ tự cắt khi trễ: FR-24 → FR-23 (dùng link trên CLI thay UI) → FR-16 → FR-10 (reranker) → FR-29 → agent (FR-27, FR-28, FR-18).
+Dời sang "để sau" ngay từ đầu (chỉ làm nếu dư thời gian): FR-24, FR-16, FR-10 (reranker), FR-29. Nếu vẫn trễ, cắt tiếp FR-23 (dùng link trên CLI thay UI). Agent (FR-18, FR-27, FR-28) và RAG thường (FR-26) không nằm trong thứ tự cắt; nếu agent không kịp, demo và README dùng RAG thường.
 
 Deploy: Hugging Face Spaces (Docker) + Qdrant Cloud. Video được nạp từ máy phát triển lên Qdrant Cloud, vì YouTube hay chặn IP của máy chủ cloud. Trên Space, Streamlit gọi thẳng pipeline (mỗi Space chỉ mở một cổng); FastAPI dùng khi chạy local. Dự phòng khi trình bày trực tiếp: chạy trên laptop qua Cloudflare Tunnel. README luôn có video demo 2 phút, phòng khi Space đang ngủ.
 
 ## 8. Rủi ro và câu hỏi mở
 
-Rủi ro lớn nhất là thời gian: dự án chạy song song với học kỳ, việc làm thêm và xin vào lab, nên phạm vi Must phải giữ nhỏ và đi theo bậc thang ở mục 7.
+Rủi ro lớn nhất là thời gian: dự án chạy song song với học kỳ, việc làm thêm và xin vào lab, nên phạm vi Must phải giữ nhỏ và đi theo thứ tự xây ở mục 7.
 
 | Rủi ro | Ảnh hưởng | Phương án |
 | --- | --- | --- |
-| Thiếu thời gian | Agent làm dở, không có gì để demo | Bậc thang RAG thường → cổng → agent; cắt theo thứ tự ở mục 7; UI giao cho agent riêng làm song song |
+| Thiếu thời gian | Agent làm dở, không có gì để demo | RAG thường xây trước làm lưới an toàn; dời FR-24, FR-16, FR-10, FR-29 sang "để sau"; cắt theo thứ tự ở mục 7 |
 | Trích dẫn sai mà không bị phát hiện | Mất điểm khác biệt chính của sản phẩm | LLM chỉ trả ID đoạn, hệ thống dựng timestamp (NFR-01) |
 | Câu trả lời dựa trên tóm tắt thay vì transcript | Khẳng định không có timestamp, có thể bịa | Tóm tắt không có ID nên không trích được; mọi khẳng định phải từ transcript (FR-28) |
 | Transcript tiếng Việt nhiều lỗi nhận dạng | Truy xuất kém, trích sai | Ưu tiên video có phụ đề; đo riêng trên câu hỏi tiếng Việt; fallback tách câu theo khoảng lặng (FR-04) |
