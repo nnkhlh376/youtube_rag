@@ -18,9 +18,10 @@ trạng thái hiện tại, và kế hoạch 7 tuần. Không tự ý thay đổ
 ML/DL, tiếng Việt + tiếng Anh) → câu trả lời kèm citation **[Tên video @ mm:ss]**
 (clickable, dẫn thẳng đến đúng giây trong video), có bộ eval tự động đi kèm.
 
-Làm theo **bậc thang** (SRS mục 7): **RAG thường** trước (một lần truy xuất hybrid,
-một lần gọi LLM — vừa là sản phẩm tối thiểu vừa là baseline), rồi **agent 4 tool**
-sau cổng kiểm tra cuối tuần 5. Trường hợp xấu nhất vẫn có sản phẩm hoàn chỉnh có eval.
+**Mục tiêu là agentic RAG** (chốt 2026-10-25, quyết định 17): **agent 4 tool** tự quyết
+tìm gì, tìm mấy lần. Xây **RAG thường** trước (một lần truy xuất hybrid, một lần gọi
+LLM): dùng chung ~80% thành phần với agent, là baseline của eval, và là lưới an toàn —
+trường hợp xấu nhất vẫn có sản phẩm hoàn chỉnh có eval.
 
 Nạp file video local (mp4…) qua Whisper đã có từ Tuần 3 — giữ ở mức Could (FR-30).
 YouTube và file nằm chung một collection Qdrant. Citation YouTube là deep-link `&t=`;
@@ -29,26 +30,26 @@ của file là player trong app.
 **Repo:** https://github.com/nnkhlh376/youtube_rag  
 **Theo dõi tiến độ: GitHub Project** https://github.com/users/nnkhlh376/projects/2 (từ 2026-10-19,
 thay Notion). Mỗi việc là một issue; milestone = tuần; label = ưu tiên SRS (`must`,
-`must-if-gate`, `should`, `could`, `deferred`) + khu vực (`area:*`); `user-task` = việc
+`should`, `could`, `deferred`) + khu vực (`area:*`); `user-task` = việc
 người dùng tự làm. Notion tracker cũ không còn cập nhật.
 
 ---
 
-## Trạng thái hiện tại: Tuần 3 xong, chuẩn bị Tuần 4 (cập nhật 2026-10-19)
+## Trạng thái hiện tại: Tuần 4 xong một phần, vào Tuần 5 (cập nhật 2026-10-25)
 
 | Tuần | Nội dung (SRS mục 7) | Trạng thái |
 |------|-----------|-----------|
 | W1–3 | Transcript, làm sạch, chunk, bge-m3, Qdrant | ✅ Checkpoint đạt — còn sót vài việc (xem bên dưới) |
-| W4 | RAG thường hoàn chỉnh (FR-26) | ⏳ Chưa code |
-| W5 | Bộ eval ~50 câu + đo baseline → **cổng** | ⏳ |
-| W6 | Agent 4 tool (nếu qua cổng) **hoặc** cải thiện RAG thường | ⏳ |
+| W4 | Catalog + nạp playlist (FR-01, FR-07) | 🟡 PR #63 chờ merge; RAG thường dời sang W5 |
+| W5 | RAG thường làm baseline (FR-26) + bộ eval ~50 câu, đo baseline | ⏳ |
+| W6 | Agent 4 tool + tóm tắt video, so sánh với baseline | ⏳ |
 | W7 | UI + deploy HF Spaces + README có bảng eval | ⏳ |
 
 **Checkpoint W3 đã đạt:** ingest 1 video YouTube tiếng Việt (13.4 phút, caption auto)
 và 1 file mp4 tiếng Việt vào chung collection; search trả về đúng đoạn, đúng nguồn,
 với timestamp riêng cho từng chunk. 57 test pass.
 
-**Hiện hệ thống chỉ TÌM đoạn liên quan, chưa TRẢ LỜI** — RAG thường là việc của Tuần 4.
+**Hiện hệ thống chỉ TÌM đoạn liên quan, chưa TRẢ LỜI** — RAG thường là việc của Tuần 5.
 
 **Việc còn sót của Tuần 1–3** (dọn trong Tuần 4, cũng có trên Notion):
 - ~~`extract_playlist()` chưa có test~~ — đã có test + bỏ qua video lỗi (#33); còn chạy
@@ -81,7 +82,8 @@ youtube-rag/
 ├── README.md                          ← ĐÃ CÓ: skeleton, lỗi thời (ghi "Week 1"), viết lại Tuần 7
 ├── docs/
 │   ├── srs.md                         ← ĐÃ CÓ: bản chuẩn về phạm vi (tiếng Việt)
-│   └── design.md                      ← ĐÃ CÓ: design doc cho người đọc (tiếng Anh)
+│   ├── design.md                      ← ĐÃ CÓ: design doc cho người đọc (tiếng Anh)
+│   └── corpus.md                      ← ĐÃ CÓ: 20 video của kho + lý do chọn/loại
 ├── src/
 │   └── youtube_rag/
 │       ├── __init__.py
@@ -90,13 +92,13 @@ youtube-rag/
 │       │   ├── transcript.py          ← ĐÃ CÓ: Transcript type, extract() (YouTube), extract_file() (file)
 │       │   ├── cleaner.py             ← ĐÃ CÓ: cleaning + punctuation restoration + gap fallback
 │       │   ├── chunker.py             ← ĐÃ CÓ: Chunk dataclass + sliding window 512 token
-│       │   └── catalog.py             ← ĐÃ CÓ: catalog SQLite (FR-07); cột summary chờ FR-28 (sau cổng)
+│       │   └── catalog.py             ← ĐÃ CÓ: catalog SQLite (FR-07); cột summary chờ FR-28 (Tuần 6)
 │       ├── retrieval/
 │       │   ├── __init__.py
 │       │   ├── embedder.py            ← ĐÃ CÓ: bge-m3 local, embed_texts() / embed_query()
 │       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant wrapper + dev CLI (ingest/ingest-file/search/info)
-│       │   └── hybrid.py              ← TODO Tuần 4: dense + sparse + RRF (FR-09)
-│       ├── generation/                ← TODO Tuần 4 (dự kiến — tên file có thể đổi khi code)
+│       │   └── hybrid.py              ← TODO Tuần 5: dense + sparse + RRF (FR-09)
+│       ├── generation/                ← TODO Tuần 5 (dự kiến — tên file có thể đổi khi code)
 │       │   ├── __init__.py
 │       │   ├── base.py                ← interface generate() + kiểu request/result
 │       │   ├── prompt.py              ← đoạn trích (mỗi đoạn một ID) + câu hỏi → prompt
@@ -106,7 +108,7 @@ youtube-rag/
 │       │   ├── trace.py               ← ghi trace JSONL (FR-17)
 │       │   └── providers/
 │       │       └── claude.py          ← provider duy nhất trong SRS
-│       ├── agent/                     ← TODO Tuần 6, CHỈ khi qua cổng (FR-27, FR-18)
+│       ├── agent/                     ← TODO Tuần 6 (FR-27, FR-18, FR-28)
 │       │   ├── tools.py               ← search_corpus, list_videos, get_segment, get_video_summary
 │       │   └── loop.py                ← vòng lặp agent, giới hạn bước
 │       └── api/
@@ -339,18 +341,20 @@ ngày lưu ra file; `/health` (không gọi LLM) + "Last verified" trong README.
 Không làm nhánh PDF (SRS 1.2 — ngoài phạm vi). Nếu mở rộng sau này, hướng duy nhất
 đáng làm là **slide bài giảng đi kèm video**.
 
-### 17. Bậc thang RAG thường → cổng → agent (chốt 2026-10-19, SRS mục 7)
-- **Tuần 4:** RAG thường hoàn chỉnh (FR-26). **Tuần 5:** eval + baseline.
-- **Cổng cuối Tuần 5:** đúng tiến độ **VÀ** baseline yếu ở câu nhiều video → Tuần 6 làm
-  agent; không thì Tuần 6 cải thiện RAG thường theo eval.
-- FR-18, FR-27, FR-28 là **"Must nếu qua cổng"**. Nếu agent không hơn baseline, vẫn báo
-  cáo kết quả kèm phân tích từ trace.
+### 17. Agentic RAG là mục tiêu, RAG thường là baseline (chốt 2026-10-25, SRS mục 7)
+Thay "bậc thang RAG thường → cổng → agent" (2026-10-19). **Bỏ cổng cuối Tuần 5.**
+- **Tuần 5:** RAG thường (FR-26) + bộ eval + đo baseline. **Tuần 6:** agent + so sánh.
+- FR-18, FR-27, FR-28 là **Must**. RAG thường **không bị bỏ**: nó dùng chung hybrid,
+  prompt, guardrail, renderer, extractive, trace với agent; phần riêng chỉ ~1 hàm.
+  Nếu agent không kịp, demo + README dùng RAG thường.
+- Viết lớp generation sao cho agent dùng lại được (cùng contract trích dẫn, quyết định 9).
+- Nếu agent không hơn baseline, vẫn báo cáo kết quả kèm phân tích từ trace.
 - Agent có 4 tool (SRS 5.3). `search_corpus` / `get_segment` trả đoạn **kèm ID**;
   `list_videos` / `get_video_summary` **không có ID → không trích dẫn được**: tóm tắt chỉ
   để định hướng, mọi khẳng định phải từ transcript. FR-12 ("video nào nói về X") dựa
   trên kết quả tìm kiếm gom theo video, không chỉ dựa vào tóm tắt.
-- **Thứ tự cắt khi trễ:** FR-24 → FR-23 (dùng link trên CLI thay UI) → FR-16 →
-  FR-10 → FR-29 → agent (FR-27, FR-28, FR-18).
+- **Dời sang "Để sau" ngay từ đầu:** FR-24, FR-16, FR-10 (reranker), FR-29. Nếu vẫn trễ,
+  cắt tiếp FR-23 (dùng link trên CLI thay UI). Agent và RAG thường không bị cắt.
 
 ### 18. Eval (chốt 2026-10-19, SRS mục 6)
 - **~50 câu** JSONL, tiếng Việt + tiếng Anh. Mỗi câu: question, language, type,
@@ -366,8 +370,13 @@ Không làm nhánh PDF (SRS 1.2 — ngoài phạm vi). Nếu mở rộng sau nà
 
 ### 19. Kho, ngân sách, deploy (chốt 2026-10-19, SRS 2.3–2.4 và mục 8)
 - **Kho:** 10–20 video bài giảng ML/DL, Việt + Anh, chủ đề lặp giữa các bài. Ưu tiên
-  **phụ đề manual** và **giấy phép mở** (vd MIT OpenCourseWare, CC BY-NC-SA). Danh sách
-  cụ thể chọn trong Tuần 4.
+  **phụ đề manual** và **giấy phép mở** (vd MIT OpenCourseWare, CC BY-NC-SA).
+  **Đã chọn 2026-10-26** → [docs/corpus.md](docs/corpus.md): 10 Andrew Ng (EN) + 5 thầy
+  Thân Quang Khoát + 5 Gà AI (VI), ~3.8 giờ, cùng 4 chủ đề (loss, gradient descent, hồi quy
+  tuyến tính, overfitting/regularization). Tất cả **caption auto**, không giấy phép mở
+  (ghi nguồn trong README). Video Gà AI có thể bị YouTube trả tên tiếng Anh (lồng tiếng tự động).
+- **YouTube chặn IP khi gọi nhiều request liên tiếp** (bị chặn 2026-10-26 khi kiểm tra
+  caption): nạp kho theo đợt nhỏ, đừng chạy script kiểm tra liên tục.
 - **Ngân sách API cả giai đoạn 2: $20**, trần chi tiêu đặt trên Console. Ước tính:
   RAG thường ~$0.01/câu, agent ~$0.03–0.06/câu, một lần chạy đủ eval ~$4.
 - **Deploy:** HF Spaces (Docker, free, đủ RAM cho bge-m3) + Qdrant Cloud free. Trên Space,
@@ -396,7 +405,7 @@ Việc deploy khác của Tuần 7:
 - Image `python:3.11-slim` **không có ffmpeg** (yt-dlp cần khi nạp video). Demo không nạp
   video trên server nên chỉ ảnh hưởng nếu bật ingest trên server.
 
-### Cần xử lý ở Tuần 4
+### Cần xử lý ở Tuần 5
 - ~~`video_title` của YouTube đang rỗng~~ — đã lấy bằng yt-dlp + lưu catalog (#34).
   Các video đã nạp trước đó vẫn có title rỗng trong Qdrant tới khi nạp lại.
 - **Lỗi nhận dạng giọng nói làm hại BM25.** Whisper nghe "Claude" thành "Clot", caption
@@ -470,25 +479,26 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
 - ✅ `embedder.py` (bge-m3), `vectorstore.py` (Qdrant, create/upsert/search/delete/count)
 - ⬜ Test deepmultilingualpunctuation với tiếng Việt (extra chưa cài)
 
-### Tuần 4 — RAG thường hoàn chỉnh (FR-26)
-- Dọn việc tồn: nạp playlist (FR-01, bỏ qua video lỗi + báo cáo), lỗi video private/đã xóa
-- Lấy `video_title` + catalog SQLite (FR-07); FR-08 bỏ qua video đã có + `--force`
+### Tuần 4 — Catalog + nạp playlist 🟡
+- ✅ Nạp nhiều video / playlist, bỏ qua video lỗi + báo cáo (FR-01) — PR #63
+- ✅ `video_title` + catalog SQLite (FR-07) — PR #63
+- ⬜ Chạy thật trên playlist kho (chờ chọn kho, #31)
+
+### Tuần 5 — RAG thường làm baseline + eval
+- Dọn việc tồn: lỗi video private/đã xóa, Whisper cho video YouTube không caption;
+  FR-08 bỏ qua video đã có + `--force`
 - Chọn kho 10–20 video ML/DL Việt + Anh (quyết định 19), nạp vào Qdrant
 - `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết cách cài BM25 + tách từ tiếng Việt
 - Generation: `generate()`, prompt, Claude (`effort: low`), guardrail, renderer, extractive, trace
 - Commit dependency `anthropic` **cùng** commit có `providers/claude.py`
-- Nếu kịp: FR-29 (citation mức segment) — phải ingest lại
-- **Checkpoint: CLI → câu trả lời có [Tên video @ mm:ss] trên kho thật**
-
-### Tuần 5 — Eval + baseline → cổng
 - `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
-- Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid, reranker (miễn phí)
-- Tập con truy xuất trong pytest (FR-21)
-- **Cổng:** đúng tiến độ VÀ baseline yếu ở câu nhiều video? → quyết Tuần 6
+- Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)
+- **Checkpoint: CLI → câu trả lời có [Tên video @ mm:ss] trên kho thật + số baseline**
 
-### Tuần 6 — Agent (nếu qua cổng) hoặc cải thiện RAG thường
+### Tuần 6 — Agent + so sánh
 - Agent: 4 tool, vòng lặp, giới hạn bước (FR-18, FR-27), tóm tắt video (FR-28)
 - So sánh agent với baseline trên cùng bộ eval
+- Tập con truy xuất trong pytest (FR-21)
 
 ### Tuần 7 — UI + deploy
 - FastAPI (FR-22), Streamlit (FR-23, Should)
