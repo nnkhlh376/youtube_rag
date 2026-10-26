@@ -1,6 +1,8 @@
 """Qdrant wrapper: create / upsert / search / delete.
 
-Week 3, Day 4.
+Each point holds two named vectors: "dense" (bge-m3, matches meaning) and
+"sparse" (BM25-style keyword weights, see sparse.py). hybrid.py searches both
+and fuses the rankings.
 
 Point IDs are derived from (video_id, chunk_index) via uuid5, so re-ingesting
 the same video overwrites its points instead of duplicating them. The payload
@@ -14,8 +16,9 @@ Usage (dev CLI):
     python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..." [...]
     python -m src.youtube_rag.retrieval.vectorstore ingest-playlist "https://youtube.com/playlist?list=..."
     python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:/path/to/video.mp4"
-    python -m src.youtube_rag.retrieval.vectorstore search "your question"
+    python -m src.youtube_rag.retrieval.vectorstore search "question" [--mode dense|sparse|hybrid]
     python -m src.youtube_rag.retrieval.vectorstore info
+    python -m src.youtube_rag.retrieval.vectorstore reset   # drop + recreate the collection
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from qdrant_client import QdrantClient, models
 
 from src.youtube_rag.config import settings
 from src.youtube_rag.ingestion.chunker import Chunk
+from src.youtube_rag.retrieval import sparse
 
 if TYPE_CHECKING:
     from src.youtube_rag.ingestion.transcript import BatchResult, Transcript
@@ -37,6 +41,10 @@ logger = logging.getLogger(__name__)
 # bge-m3 emits 1024-dim vectors. Switching embedding_model means the stored
 # vectors are no longer comparable — recreate the collection when you do.
 VECTOR_SIZE: int = 1024
+
+# Names of the two vectors stored on every point.
+DENSE_VECTOR: str = "dense"
+SPARSE_VECTOR: str = "sparse"
 
 # Points are upserted in batches of this size rather than one giant request.
 UPSERT_BATCH_SIZE: int = 256
@@ -75,7 +83,11 @@ def create_collection(recreate: bool = False) -> None:
 
     Args:
         recreate: drop an existing collection first. Needed when the embedding
-            model changes, since old vectors live in a different space.
+            model or the vector layout changes.
+
+    Raises:
+        RuntimeError: an existing collection predates the dense + sparse layout.
+            Writing to it would fail point by point, so stop early instead.
     """
     client = _get_client()
     name = settings.qdrant_collection
@@ -86,15 +98,29 @@ def create_collection(recreate: bool = False) -> None:
         client.delete_collection(name)
         exists = False
 
-    if not exists:
+    if exists:
+        sparse_config = client.get_collection(name).config.params.sparse_vectors or {}
+        if SPARSE_VECTOR not in sparse_config:
+            raise RuntimeError(
+                f"Collection {name!r} has no {SPARSE_VECTOR!r} vector (created before "
+                "hybrid retrieval). Run the 'reset' command, then ingest again."
+            )
+    else:
         client.create_collection(
             collection_name=name,
-            vectors_config=models.VectorParams(
-                size=VECTOR_SIZE,
-                distance=models.Distance.COSINE,
-            ),
+            vectors_config={
+                DENSE_VECTOR: models.VectorParams(
+                    size=VECTOR_SIZE,
+                    distance=models.Distance.COSINE,
+                ),
+            },
+            # Qdrant computes IDF over the collection; sparse.py supplies term
+            # frequencies only.
+            sparse_vectors_config={
+                SPARSE_VECTOR: models.SparseVectorParams(modifier=models.Modifier.IDF),
+            },
         )
-        logger.info("Created collection %r (size=%d, cosine).", name, VECTOR_SIZE)
+        logger.info("Created collection %r (dense %d-dim cosine + sparse).", name, VECTOR_SIZE)
 
     # Idempotent — also back-fills indexes added after a collection was created.
     for field in INDEXED_FIELDS:
@@ -112,7 +138,9 @@ def _point_id(video_id: str, chunk_index: int) -> str:
 
 
 def upsert_chunks(chunks: list[Chunk], vectors: list[list[float]]) -> int:
-    """Store *chunks* with their *vectors*. Returns the number of points written.
+    """Store *chunks* with their dense *vectors*. Returns the number of points written.
+
+    The sparse (keyword) vector is computed here from each chunk's text.
 
     Raises:
         ValueError: chunks and vectors have different lengths — almost always a
@@ -128,7 +156,10 @@ def upsert_chunks(chunks: list[Chunk], vectors: list[list[float]]) -> int:
     points = [
         models.PointStruct(
             id=_point_id(c.video_id, c.chunk_index),
-            vector=vector,
+            vector={
+                DENSE_VECTOR: vector,
+                SPARSE_VECTOR: sparse.document_vector(c.text),
+            },
             payload={
                 "text": c.text,
                 "timestamp_start": c.timestamp_start,
@@ -169,27 +200,56 @@ def delete_video(video_id: str) -> None:
 
 # ── Reading ───────────────────────────────────────────────────────────────────
 
-def search(
+def search_dense(
     query_vector: list[float],
     top_k: int | None = None,
-    video_id: str | None = None,
+    video_ids: list[str] | None = None,
     source: str | None = None,
 ) -> list[SearchHit]:
-    """Return the nearest chunks to *query_vector*, closest first.
+    """Chunks closest in meaning to *query_vector* (bge-m3), best first.
 
     Args:
-        top_k: defaults to settings.dense_top_k (the dense arm of Week 4's
-            hybrid retrieval, not the final count shown to a user).
-        video_id: restrict the search to a single video.
+        top_k: defaults to settings.dense_top_k — the candidate pool for
+            hybrid fusion, not the final count shown to a user.
+        video_ids: restrict the search to these videos.
         source: restrict to "youtube" or "file" chunks.
     """
-    limit = top_k if top_k is not None else settings.dense_top_k
+    return _query(
+        query_vector,
+        using=DENSE_VECTOR,
+        limit=top_k if top_k is not None else settings.dense_top_k,
+        query_filter=_build_filter(video_ids=video_ids, source=source),
+    )
 
+
+def search_sparse(
+    question: str,
+    top_k: int | None = None,
+    video_ids: list[str] | None = None,
+    source: str | None = None,
+) -> list[SearchHit]:
+    """Chunks sharing the most (and rarest) words with *question*, best first.
+
+    Same arguments as search_dense(); top_k defaults to settings.sparse_top_k.
+    """
+    vector = sparse.query_vector(question)
+    if not vector.indices:
+        return []  # nothing to match on, e.g. a question of only punctuation
+    return _query(
+        vector,
+        using=SPARSE_VECTOR,
+        limit=top_k if top_k is not None else settings.sparse_top_k,
+        query_filter=_build_filter(video_ids=video_ids, source=source),
+    )
+
+
+def _query(query, using: str, limit: int, query_filter: models.Filter | None) -> list[SearchHit]:
     response = _get_client().query_points(
         collection_name=settings.qdrant_collection,
-        query=query_vector,
+        query=query,
+        using=using,
         limit=limit,
-        query_filter=_build_filter(video_id=video_id, source=source),
+        query_filter=query_filter,
         with_payload=True,
     )
     return [_to_hit(point) for point in response.points]
@@ -208,13 +268,21 @@ def count(video_id: str | None = None, source: str | None = None) -> int:
 def _build_filter(
     video_id: str | None = None,
     source: str | None = None,
+    video_ids: list[str] | None = None,
 ) -> models.Filter | None:
-    """AND together whichever conditions are given; None when there are none."""
+    """AND together whichever conditions are given; None when there are none.
+
+    *video_ids* matches any of the listed videos.
+    """
     conditions = [
         models.FieldCondition(key=key, match=models.MatchValue(value=value))
         for key, value in (("video_id", video_id), ("source", source))
         if value
     ]
+    if video_ids:
+        conditions.append(
+            models.FieldCondition(key="video_id", match=models.MatchAny(any=list(video_ids)))
+        )
     return models.Filter(must=conditions) if conditions else None
 
 
@@ -303,13 +371,15 @@ def _index_batch(batch: BatchResult) -> bool:
     return not failed
 
 
-def _cli_search(question: str, top_k: int = 5) -> None:
-    from src.youtube_rag.retrieval import embedder
+def _cli_search(question: str, mode: str = "hybrid", top_k: int = 5) -> None:
+    from src.youtube_rag.retrieval import hybrid
 
-    hits = search(embedder.embed_query(question), top_k=top_k)
+    hits = hybrid.hybrid_search(question, top_k=top_k, mode=mode)
     if not hits:
         print("No results — is anything indexed yet? Try the 'ingest' command.")
         return
+
+    print(f"mode={mode}")
 
     for rank, hit in enumerate(hits, start=1):
         c = hit.chunk
@@ -343,7 +413,11 @@ if __name__ == "__main__":
     elif command == "ingest-file" and len(args) >= 2:
         _index_transcript(transcript.extract_file(args[1]))
     elif command == "search" and len(args) >= 2:
-        _cli_search(args[1])
+        mode = args[args.index("--mode") + 1] if "--mode" in args[:-1] else "hybrid"
+        _cli_search(args[1], mode=mode)
+    elif command == "reset":
+        create_collection(recreate=True)
+        print(f"Collection {settings.qdrant_collection!r} recreated (empty). Ingest again.")
     elif command == "info":
         name = settings.qdrant_collection
         if not _get_client().collection_exists(name):
@@ -360,7 +434,9 @@ if __name__ == "__main__":
             "  python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url> [...]\n"
             "  python -m src.youtube_rag.retrieval.vectorstore ingest-playlist <playlist_url>\n"
             "  python -m src.youtube_rag.retrieval.vectorstore ingest-file <video_file>\n"
-            "  python -m src.youtube_rag.retrieval.vectorstore search <question>\n"
-            "  python -m src.youtube_rag.retrieval.vectorstore info"
+            "  python -m src.youtube_rag.retrieval.vectorstore search <question> "
+            "[--mode dense|sparse|hybrid]\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore info\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore reset"
         )
         sys.exit(1)

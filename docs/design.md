@@ -83,7 +83,7 @@ flowchart LR
 | Embeddings (bge-m3, local) | `retrieval/embedder.py` | Built |
 | Vector store (Qdrant) | `retrieval/vectorstore.py` | Built |
 | Catalog (SQLite), playlist ingestion | `ingestion/catalog.py` | Built (Week 4) |
-| Hybrid retrieval (sparse + RRF) | `retrieval/hybrid.py` | Designed (Week 5) |
+| Hybrid retrieval (sparse + RRF) | `retrieval/sparse.py`, `retrieval/hybrid.py` | Built (Week 5) |
 | Plain RAG answering + guardrail + renderer | `generation/` | Designed (Week 5) |
 | Evaluation | `eval/` | Designed (Week 5) |
 | Agent (4 tools) | `agent/` | Designed (Week 6) |
@@ -192,7 +192,7 @@ on Vietnamese, 1024-dim normalised vectors, cosine similarity. It also matches
 meaning *across* languages, so a Vietnamese question can find an English
 lecture.
 
-**Hybrid search — Designed.** Dense search finds paraphrases and
+**Hybrid search — Built.** Dense search finds paraphrases and
 cross-language matches; keyword search (BM25-style sparse) finds exact names
 and jargon that embeddings blur. Results are merged with **Reciprocal Rank
 Fusion** (`score = Σ 1/(60 + rank)`), which needs no score normalisation
@@ -203,13 +203,26 @@ Two known tensions, both of which the evaluation will measure:
 - **Speech-recognition errors hurt keyword search.** Whisper heard "Claude" as
   "Clot"; auto captions heard "dev" as "đép". Dense search still matches on
   meaning; exact-word matching misses.
-- **Keyword search can't cross languages.** "quá khớp" never matches
-  "overfitting". That is exactly why the eval has a cross-language category
-  (§9) — it shows where the dense half of the hybrid carries the result.
+- **Keyword search can't cross languages — and can add noise.** "quá khớp"
+  never matches "overfitting". Worse, RRF counts ranks, not scores, so the
+  sparse side's best match still earns a full rank-1 share even when it only
+  matched filler words. A first check on a 3-video test set showed it: an
+  English question about a Vietnamese video pulled English song lyrics into
+  the hybrid top 3 through words like "is" and "for", while dense alone was
+  right. The eval's cross-language category (§9) measures how often this
+  happens on the real corpus, where far more English text makes those words
+  common and their IDF low. Fixes, if needed: a stopword list or a lower
+  weight for the sparse ranking.
 
-Vietnamese adds one more wrinkle: splitting on spaces yields syllables, not
-words ("học máy" → "học" + "máy"), so the tokenizer choice for the sparse side
-is an open question (§11).
+**How sparse search is stored.** Each Qdrant point carries a named `dense`
+vector and a named `sparse` one. The sparse vector holds saturated term
+frequencies (BM25's k1 = 1.2); Qdrant applies IDF over the collection itself
+(`Modifier.IDF`), so it stays correct as videos are added. Length
+normalisation is skipped because every chunk is cut to about the same size.
+Tokens are lower-cased, NFC-normalised syllables ("học máy" → "học", "máy"):
+no word segmenter, no stopword list, since IDF already flattens filler like
+"à" and "cái". Fusion runs in Python rather than in Qdrant, so each arm can be
+run alone for the dense-vs-hybrid ablation.
 
 **Reranker — optional (FR-10).** A cross-encoder can rerank the fused
 candidates, but it is off by default; it has to earn its latency in the eval.
@@ -423,6 +436,8 @@ prompt (3 chunks) helps both speed and truncation.
 | Agent as the goal, plain RAG built first as baseline | Agent only; plain RAG only; a Week 5 go/no-go gate (used until Oct 25) | Plain RAG shares ~80% of its parts with the agent, so it is nearly free; it makes the agent's gain measurable and keeps a finished product if the agent slips |
 | Local bge-m3 embeddings | OpenAI embeddings | Free, multilingual, cross-language matching, no data leaves the machine |
 | Hybrid dense + sparse + RRF | Dense only | Names and jargon need exact matching; RRF needs no score calibration |
+| Sparse vectors in Qdrant, RRF in Python | `rank-bm25` in memory; Qdrant's built-in fusion | One store that deploys as-is to Qdrant Cloud; separate arms make the ablation free |
+| Vietnamese tokenised into syllables | Word segmentation (pyvi, underthesea) | No extra dependency; revisit only if the eval shows Vietnamese keyword misses |
 | Reranker off by default | Always on | Must earn its latency in the eval |
 | Whisper capped at 15 min | No cap / silent processing | CPU transcription of long audio takes hours; fail loudly instead |
 | Unknown duration → refuse | Assume 0 s | Assuming 0 s silently disabled the cap |
@@ -523,8 +538,10 @@ RAG is on the cut list; if the agent slips, the demo and README use plain RAG.
 
 **Open questions**
 
-- Sparse retrieval: an in-process BM25 library vs. Qdrant's native sparse
-  vectors — and how to tokenize Vietnamese (syllables vs. words).
+- ~~Sparse retrieval: in-process BM25 vs. Qdrant sparse vectors; Vietnamese
+  tokenization~~ — Qdrant sparse vectors, syllables (§3).
+- Whether the sparse side needs a stopword list or a lower RRF weight for
+  cross-language questions (§3) — decided from the eval.
 - ~~The exact list of corpus videos~~ — chosen Oct 26: see [corpus.md](corpus.md).
 - If segment-level citations are built: one running ID sequence across the
   prompt or per chunk, and de-duplicating segments that appear in two

@@ -96,8 +96,9 @@ youtube-rag/
 │       ├── retrieval/
 │       │   ├── __init__.py
 │       │   ├── embedder.py            ← ĐÃ CÓ: bge-m3 local, embed_texts() / embed_query()
-│       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant wrapper + dev CLI (ingest/ingest-file/search/info)
-│       │   └── hybrid.py              ← TODO Tuần 5: dense + sparse + RRF (FR-09)
+│       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant (vector dense + sparse) + dev CLI
+│       │   ├── sparse.py              ← ĐÃ CÓ: tách âm tiết + vector từ khóa kiểu BM25
+│       │   └── hybrid.py              ← ĐÃ CÓ: dense + sparse + RRF k=60 (FR-09)
 │       ├── generation/                ← TODO Tuần 5 (dự kiến — tên file có thể đổi khi code)
 │       │   ├── __init__.py
 │       │   ├── base.py                ← interface generate() + kiểu request/result
@@ -121,7 +122,9 @@ youtube-rag/
 │   ├── test_chunker.py
 │   ├── test_embedder.py
 │   ├── test_vectorstore.py
-│   └── test_catalog.py
+│   ├── test_catalog.py
+│   ├── test_sparse.py
+│   └── test_hybrid.py
 ├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
 │   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
 │   ├── manual_check_captions_available.py
@@ -383,6 +386,18 @@ Thay "bậc thang RAG thường → cổng → agent" (2026-10-19). **Bỏ cổn
   Streamlit **gọi thẳng pipeline** (mỗi Space mở một cổng); FastAPI dùng khi chạy local.
   Dự phòng khi trình bày: laptop + Cloudflare Tunnel. README có video demo 2 phút.
 
+### 20. Hybrid retrieval (chốt 2026-10-26, FR-09)
+- Mỗi point có 2 vector có tên: `dense` (bge-m3) và `sparse` (từ khóa). Collection tạo
+  trước 2026-10-26 không dùng được → `create_collection()` báo lỗi, chạy `reset` rồi nạp lại.
+- Sparse: TF bão hòa kiểu BM25 (`bm25_k1 = 1.2`) tính trong `sparse.py`; **IDF do Qdrant tính**
+  (`Modifier.IDF`). Bỏ chuẩn hóa độ dài (chunk gần cùng cỡ). Mã từ = `crc32`, **không dùng
+  `hash()`** (Python đổi seed mỗi tiến trình → lúc nạp và lúc hỏi lệch mã).
+- Tách từ: NFC + chữ thường + tách theo ký tự không phải chữ/số → **âm tiết**. Không stopword,
+  không pyvi/underthesea. Thử cặp âm tiết chỉ khi eval cho thấy cần.
+- **RRF trong Python** (`hybrid.rrf_fuse`), không dùng fusion của Qdrant: eval cần chạy riêng
+  từng nhánh (`mode="dense" | "sparse" | "hybrid"`). Mỗi nhánh lấy 50 ứng viên, trả `rerank_top_n`.
+- `video_ids` lọc theo danh sách video — tool `search_corpus` của agent dùng cái này.
+
 ---
 
 ## Known Issues
@@ -411,8 +426,12 @@ Việc deploy khác của Tuần 7:
 - **Lỗi nhận dạng giọng nói làm hại BM25.** Whisper nghe "Claude" thành "Clot", caption
   auto nghe "dev" thành "đép". Dense search vẫn tìm đúng (so nghĩa), nhưng BM25 so từ
   khóa chính xác sẽ trượt. Có thể dùng `whisper_prompt` để gợi ý từ vựng.
-- **BM25 với tiếng Việt:** tách theo khoảng trắng ra âm tiết, không ra từ ("học máy" →
-  "học" + "máy"). Cần quyết cách tách khi chọn cài BM25 (`rank-bm25` hay sparse vector Qdrant).
+- **Hybrid có thể kém hơn dense với câu chéo ngôn ngữ.** RRF tính theo thứ hạng: đoạn đứng
+  đầu nhánh sparse vẫn được cộng đủ điểm hạng 1 dù chỉ khớp từ đệm. Thử trên 3 video
+  (2026-10-26): câu hỏi tiếng Anh về video tiếng Việt kéo lời bài hát Rick Astley vào top 3
+  qua các từ "is", "for"; dense thì đúng. Trên kho thật nhiều tiếng Anh hơn nên IDF của
+  các từ này thấp hơn. Đo bằng nhóm câu chéo ngôn ngữ trong eval; nếu tệ thì thêm
+  stopword hoặc giảm trọng số nhánh sparse.
 
 ### Giới hạn đã biết (chưa sửa)
 - **Độ chính xác citation = đầu chunk.** Chunk 512 token ≈ 2–3 phút lời nói tiếng Anh
@@ -452,8 +471,10 @@ uv run python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.c
 uv run python -m src.youtube_rag.retrieval.vectorstore ingest-playlist "https://youtube.com/playlist?list=..."
 uv run python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:\path\video.mp4"
 uv run python -m src.youtube_rag.ingestion.catalog     # liệt kê catalog (data/catalog.sqlite)
-uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi"
+uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi"   # hybrid
+uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi" --mode dense   # hoặc sparse
 uv run python -m src.youtube_rag.retrieval.vectorstore info
+uv run python -m src.youtube_rag.retrieval.vectorstore reset   # xóa + tạo lại collection (đổi cấu trúc vector)
 
 # Tests + lint
 uv run pytest tests/ -v
@@ -488,7 +509,7 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
 - Dọn việc tồn: lỗi video private/đã xóa, Whisper cho video YouTube không caption;
   FR-08 bỏ qua video đã có + `--force`
 - Chọn kho 10–20 video ML/DL Việt + Anh (quyết định 19), nạp vào Qdrant
-- `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết cách cài BM25 + tách từ tiếng Việt
+- ✅ `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết định 20
 - Generation: `generate()`, prompt, Claude (`effort: low`), guardrail, renderer, extractive, trace
 - Commit dependency `anthropic` **cùng** commit có `providers/claude.py`
 - `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
