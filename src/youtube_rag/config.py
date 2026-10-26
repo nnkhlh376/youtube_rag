@@ -52,9 +52,11 @@ class Settings(BaseSettings):
     chunk_overlap_pct: float = 0.12      # 12 % of chunk_size_tokens
 
     # ── Retrieval ─────────────────────────────────────────────────────────────
-    dense_top_k: int = 50
+    # Hybrid = dense (bge-m3) + sparse (BM25-style), merged by rank with RRF.
+    dense_top_k: int = 50                # candidates from each arm before fusion
     sparse_top_k: int = 50
-    rrf_k: int = 60                      # RRF constant (Week 4 Day 2)
+    rrf_k: int = 60                      # RRF constant: score = Σ 1 / (rrf_k + rank)
+    bm25_k1: float = 1.2                 # term-frequency saturation in sparse vectors
 
     # Reranker is OFF by default.  Enable in Week 4 Day 3 once RRF works.
     use_reranker: bool = False
