@@ -76,6 +76,7 @@ youtube-rag/
 ├── uv.lock                            ← auto-generated, không sửa tay
 ├── .env                               ← ĐÃ CÓ (gitignored): user tự dán ANTHROPIC_API_KEY, KHÔNG commit
 ├── .env.example                       ← ĐÃ CÓ: mẫu .env
+├── .github/workflows/ci.yml           ← ĐÃ CÓ: ruff + pytest mỗi PR / push master (NFR-05). CD → Tuần 7
 ├── Dockerfile                         ← ĐÃ CÓ: có 2 lỗi đã biết (xem Known Issues)
 ├── .dockerignore                      ← CHƯA CÓ: tạo Tuần 7 (loại .env, .venv, dữ liệu)
 ├── docker-compose.yml                 ← CHƯA CÓ: tạo ở Tuần 7 (app + Qdrant)
