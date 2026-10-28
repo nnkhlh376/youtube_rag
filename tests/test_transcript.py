@@ -19,6 +19,12 @@ def offline_metadata(mocker):
     """extract() fetches title/channel via yt-dlp after the transcript — keep it offline."""
     return mocker.patch.object(transcript, "_fetch_youtube_metadata", return_value={})
 
+
+@pytest.fixture(autouse=True)
+def no_sleep(mocker):
+    """extract_many() pauses between videos — record the pauses instead of waiting."""
+    return mocker.patch.object(transcript.time, "sleep")
+
 # ── _parse_video_id ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(
@@ -368,6 +374,66 @@ def test_extract_many_records_unparseable_urls_and_skips_duplicates(mocker) -> N
     assert list(result.transcripts) == ["aaaaaaaaaaa"]
     assert mock_extract.call_count == 1
     assert "https://example.com/not-youtube" in result.failed
+
+
+def test_extract_many_pauses_between_fetches_but_not_before_the_first(mocker, no_sleep) -> None:
+    mocker.patch.object(transcript, "extract", side_effect=_fake_extract({}))
+    mocker.patch.object(transcript.settings, "youtube_request_delay_s", 7.0)
+
+    transcript.extract_many(["https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"])
+
+    no_sleep.assert_called_once_with(7.0)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        transcript.RequestBlocked("aaaaaaaaaaa"),
+        transcript.yt_dlp.utils.DownloadError("HTTP Error 429: Too Many Requests"),
+    ],
+)
+def test_extract_many_stops_fetching_once_youtube_rate_limits(mocker, block) -> None:
+    mock_extract = mocker.patch.object(
+        transcript, "extract", side_effect=_fake_extract({"bbbbbbbbbbb": block})
+    )
+
+    result = transcript.extract_many([
+        "https://youtu.be/aaaaaaaaaaa",
+        "https://youtu.be/bbbbbbbbbbb",
+        "https://youtu.be/ccccccccccc",
+        "https://youtu.be/ddddddddddd",
+    ])
+
+    assert mock_extract.call_count == 2          # c and d are never requested
+    assert list(result.transcripts) == ["aaaaaaaaaaa"]
+    assert set(result.failed) == {"bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"}
+    assert result.failed["ccccccccccc"].startswith("not attempted: YouTube is rate-limiting")
+
+
+def test_extract_many_does_not_fetch_skipped_videos(mocker, no_sleep) -> None:
+    mock_extract = mocker.patch.object(transcript, "extract", side_effect=_fake_extract({}))
+
+    result = transcript.extract_many(
+        ["https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"],
+        skip=lambda vid: vid == "aaaaaaaaaaa",
+    )
+
+    assert result.skipped == ["aaaaaaaaaaa"]
+    assert list(result.transcripts) == ["bbbbbbbbbbb"]
+    assert mock_extract.call_count == 1
+    no_sleep.assert_not_called()   # only one real fetch, so no pause needed
+
+
+def test_fetch_metadata_raises_when_rate_limited(mocker) -> None:
+    mocker.stopall()
+    ydl = mocker.MagicMock()
+    ydl.__enter__.return_value.extract_info.side_effect = transcript.yt_dlp.utils.DownloadError(
+        "ERROR: HTTP Error 429: Too Many Requests"
+    )
+    mocker.patch.object(transcript.yt_dlp, "YoutubeDL", return_value=ydl)
+
+    with pytest.raises(transcript.RateLimited):
+        transcript._fetch_youtube_metadata("https://www.youtube.com/watch?v=x")
 
 
 def test_extract_playlist_extracts_each_video_and_collects_failures(mocker) -> None:

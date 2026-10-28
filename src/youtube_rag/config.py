@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     whisper_model_size: str = "small"   # "medium" for better accuracy, slower
     whisper_max_minutes: float = 15.0
 
+    # ── YouTube ───────────────────────────────────────────────────────────────
+    # Pause between videos in a batch ingest. Fetching captions back to back got
+    # this machine's IP blocked for ~2 days (2026-10-26); each video costs ~3
+    # requests (caption list, caption file, metadata).
+    youtube_request_delay_s: float = 10.0
+
     # ── Qdrant ────────────────────────────────────────────────────────────────
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "youtube_rag"

@@ -14,12 +14,15 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yt_dlp
 from youtube_transcript_api import (
     NoTranscriptFound,
+    RequestBlocked,
     TranscriptsDisabled,
     YouTubeTranscriptApi,
 )
@@ -65,6 +68,16 @@ class BatchResult:
     """Outcome of extracting many videos: what worked, and why the rest didn't."""
     transcripts: dict[str, Transcript] = field(default_factory=dict)
     failed: dict[str, str] = field(default_factory=dict)   # video ID (or URL) → error
+    skipped: list[str] = field(default_factory=list)       # already indexed, not fetched
+
+
+class RateLimited(RuntimeError):
+    """YouTube is refusing this IP (HTTP 429 / IpBlocked). Retrying makes it worse."""
+
+
+def is_rate_limited(exc: BaseException) -> bool:
+    """True when *exc* means YouTube is throttling or blocking this machine's IP."""
+    return isinstance(exc, (RequestBlocked, RateLimited)) or "429" in str(exc)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -157,6 +170,7 @@ def extract_file(
 def extract_many(
     video_urls: list[str],
     lang_priority: list[str] | None = None,
+    skip: Callable[[str], bool] | None = None,
 ) -> BatchResult:
     """Extract every video in *video_urls*, skipping the ones that fail.
 
@@ -164,21 +178,42 @@ def extract_many(
     must not abort the whole batch (FR-01). Each failure is recorded with its
     error message so the caller can report it, rather than only logged.
     A URL that appears twice is extracted once.
+
+    YouTube blocks an IP that fetches many captions in a row, so:
+      - videos for which *skip(video_id)* is true (already indexed, FR-08) are
+        never fetched;
+      - fetches are spaced settings.youtube_request_delay_s apart;
+      - once YouTube rate-limits us, the remaining videos are not attempted —
+        every further request would only extend the block.
     """
     result = BatchResult()
+    blocked: str | None = None
+    fetched_any = False
     for url in video_urls:
         try:
             key = _parse_video_id(url)
         except ValueError as exc:
             result.failed[url] = short_error(exc)
             continue
-        if key in result.transcripts or key in result.failed:
+        if key in result.transcripts or key in result.failed or key in result.skipped:
             continue
+        if blocked:
+            result.failed[key] = f"not attempted: {blocked}"
+            continue
+        if skip and skip(key):
+            result.skipped.append(key)
+            continue
+        if fetched_any:
+            time.sleep(settings.youtube_request_delay_s)
+        fetched_any = True
         try:
             result.transcripts[key] = extract(url, lang_priority)
         except Exception as exc:  # batch boundary: recorded below, not swallowed
             result.failed[key] = short_error(exc)
             logger.warning("Skipping %s: %s", key, result.failed[key])
+            if is_rate_limited(exc):
+                blocked = "YouTube is rate-limiting this IP — wait a few hours or switch network"
+                logger.error("Stopping the batch: %s.", blocked)
     return result
 
 
@@ -196,15 +231,18 @@ def short_error(exc: Exception, limit: int = 200) -> str:
 def extract_playlist(
     playlist_url: str,
     lang_priority: list[str] | None = None,
+    skip: Callable[[str], bool] | None = None,
 ) -> BatchResult:
     """Extract every video in a YouTube playlist; failures are collected, not raised.
+
+    *skip* works as in extract_many().
 
     Raises:
         ValueError: *playlist_url* has no playlist ID (``list=``).
     """
     video_ids = _playlist_video_ids(_playlist_url(_parse_playlist_id(playlist_url)))
     logger.info("Playlist has %d videos.", len(video_ids))
-    return extract_many([watch_url(vid) for vid in video_ids], lang_priority)
+    return extract_many([watch_url(vid) for vid in video_ids], lang_priority, skip)
 
 
 # ── YouTube captions ──────────────────────────────────────────────────────────
@@ -259,12 +297,18 @@ def _fetch_youtube_metadata(url: str) -> dict:
     already in hand — so a yt-dlp failure here degrades to an empty dict
     (citations fall back to the video ID) with a warning, instead of failing
     the whole ingest.
+
+    Raises:
+        RateLimited: YouTube answered 429. Indexing the video without its title
+            would stick, since re-runs skip indexed videos — fail it instead.
     """
     opts = {"quiet": True, "no_warnings": True, "skip_download": True}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except yt_dlp.utils.DownloadError as exc:
+        if is_rate_limited(exc):
+            raise RateLimited(f"metadata for {url}: {exc}") from exc
         logger.warning(
             "Could not fetch metadata for %s (%s) — citations will show the video ID.",
             url, exc,

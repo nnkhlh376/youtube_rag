@@ -289,3 +289,12 @@ def test_delete_video_selects_only_that_video(client) -> None:
 
     selector = client.delete.call_args.kwargs["points_selector"]
     assert _conditions(selector.filter) == {"video_id": "vid123"}
+
+
+def test_is_indexed_checks_for_points_of_that_video(client) -> None:
+    client.count.return_value.count = 0
+    assert vectorstore.is_indexed("vid123") is False
+
+    client.count.return_value.count = 4
+    assert vectorstore.is_indexed("vid123") is True
+    assert _conditions(client.count.call_args.kwargs["count_filter"]) == {"video_id": "vid123"}
