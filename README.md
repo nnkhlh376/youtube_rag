@@ -1,5 +1,7 @@
 # YouTube RAG
 
+[![CI](https://github.com/nnkhlh376/youtube_rag/actions/workflows/ci.yml/badge.svg)](https://github.com/nnkhlh376/youtube_rag/actions/workflows/ci.yml)
+
 Ask questions about a YouTube video's content and get answers with clickable
 timestamp citations — `[Video Title @ mm:ss]`, linking straight to the moment
 in the video where the answer comes from.

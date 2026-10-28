@@ -1,0 +1,37 @@
+# Lint + unit tests on every pull request and every push to master (NFR-05).
+# No secrets needed: the tests mock Claude, YouTube, Qdrant and the models.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same branch cancels the run still in progress.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true          # keyed on uv.lock; torch makes the first run slow
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff
+        run: uv run ruff check src/ tests/ scripts/
+
+      - name: Pytest
+        run: uv run pytest tests/ -q
