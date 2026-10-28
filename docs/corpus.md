@@ -18,8 +18,10 @@ every citation back to the original video. The README credits each source.
 ## Videos
 
 The Andrew Ng videos have numbered titles only ("#9 Machine Learning
-Specialization [Course 1, Week 1, Lesson 3]"), so their topics below are inferred
-from the course outline. Check them against the transcript when ingesting.
+Specialization [Course 1, Week 1, Lesson 3]"). Their topics below were inferred
+from the course outline and confirmed against each transcript's opening on ingest.
+
+All 20 were ingested on 2026-10-28: 155 chunks.
 
 | # | Video ID | Source | Topic | Min |
 |---|---|---|---|---|
@@ -51,13 +53,16 @@ Source playlists:
 
 ## Known quirks
 
-- **Translated titles.** Some Gà AI videos carry an auto-dubbed English audio
-  track (`en-US` captions), and YouTube may serve their titles in English.
-  Captions are still taken in Vietnamese (`vi` comes first in the language
-  priority), but a citation may show the English title.
+- **Translated titles — not an issue in the end.** Some Gà AI videos carry an
+  auto-dubbed English audio track (`en-US` captions) and the playlist page lists
+  English titles, but ingestion stored the original Vietnamese titles. Captions are
+  taken in Vietnamese (`vi` comes first in the language priority).
 - **Rate limiting.** Fetching captions for many videos in a row got the dev
-  machine's IP temporarily blocked by YouTube (2026-10-26). Ingest in small
-  batches.
+  machine's IP blocked by YouTube for about two days (2026-10-26). On 2026-10-28,
+  with 10 s between videos, the block came back after 10 videos; the last 10
+  went through on a re-run later that day. Batch ingest now pauses between videos,
+  stops at the first block, and skips videos that are already indexed, so
+  re-running the same command only fetches what is missing.
 
 ## Rejected candidates
 

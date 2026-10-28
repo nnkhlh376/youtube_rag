@@ -13,8 +13,9 @@ YouTube videos and local files share one collection; the "source" payload
 field ("youtube" | "file") tells them apart for filtering and citation links.
 
 Usage (dev CLI):
-    python -m src.youtube_rag.retrieval.vectorstore ingest "https://youtube.com/watch?v=..." [...]
-    python -m src.youtube_rag.retrieval.vectorstore ingest-playlist "https://youtube.com/playlist?list=..."
+    python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url> [...] [--force]
+    python -m src.youtube_rag.retrieval.vectorstore ingest-playlist <playlist_url> [--force]
+    (ingest skips videos already indexed unless --force; see transcript.extract_many)
     python -m src.youtube_rag.retrieval.vectorstore ingest-file "C:/path/to/video.mp4"
     python -m src.youtube_rag.retrieval.vectorstore search "question" [--mode dense|sparse|hybrid]
     python -m src.youtube_rag.retrieval.vectorstore info
@@ -344,6 +345,11 @@ def _index_transcript(t: Transcript) -> int:
     return written
 
 
+def is_indexed(video_id: str) -> bool:
+    """True if *video_id* already has points — batch ingest skips it (FR-08)."""
+    return count(video_id=video_id) > 0
+
+
 def _index_batch(batch: BatchResult) -> bool:
     """Index every extracted transcript, then report what failed and why.
 
@@ -364,6 +370,8 @@ def _index_batch(batch: BatchResult) -> bool:
             failed[video_id] = short_error(exc)
 
     print(f"\nIndexed {indexed}/{indexed + len(failed)} videos.")
+    if batch.skipped:
+        print(f"Already indexed, not fetched: {len(batch.skipped)} (use --force to redo).")
     if failed:
         print(f"Skipped {len(failed)}:")
         for video_id, reason in failed.items():
@@ -406,10 +414,18 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     command = args[0] if args else "info"
 
-    if command == "ingest" and len(args) >= 2:
-        sys.exit(0 if _index_batch(transcript.extract_many(args[1:])) else 1)
-    elif command == "ingest-playlist" and len(args) >= 2:
-        sys.exit(0 if _index_batch(transcript.extract_playlist(args[1])) else 1)
+    force = "--force" in args
+    args = [a for a in args if a != "--force"]
+
+    if command in ("ingest", "ingest-playlist") and len(args) >= 2:
+        # Fail on a stale collection layout before spending any YouTube requests.
+        create_collection()
+        skip = None if force else is_indexed
+        if command == "ingest":
+            batch = transcript.extract_many(args[1:], skip=skip)
+        else:
+            batch = transcript.extract_playlist(args[1], skip=skip)
+        sys.exit(0 if _index_batch(batch) else 1)
     elif command == "ingest-file" and len(args) >= 2:
         _index_transcript(transcript.extract_file(args[1]))
     elif command == "search" and len(args) >= 2:
@@ -431,8 +447,10 @@ if __name__ == "__main__":
     else:
         print(
             "Usage:\n"
-            "  python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url> [...]\n"
-            "  python -m src.youtube_rag.retrieval.vectorstore ingest-playlist <playlist_url>\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore ingest <youtube_url> [...] "
+            "[--force]\n"
+            "  python -m src.youtube_rag.retrieval.vectorstore ingest-playlist <playlist_url> "
+            "[--force]\n"
             "  python -m src.youtube_rag.retrieval.vectorstore ingest-file <video_file>\n"
             "  python -m src.youtube_rag.retrieval.vectorstore search <question> "
             "[--mode dense|sparse|hybrid]\n"

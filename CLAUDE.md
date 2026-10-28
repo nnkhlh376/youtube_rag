@@ -74,8 +74,8 @@ youtube-rag/
 ├── CLAUDE.md                          ← file này
 ├── pyproject.toml                     ← dependencies quản lý bằng uv (extra: [punctuation])
 ├── uv.lock                            ← auto-generated, không sửa tay
-├── .env                               ← CHƯA CÓ. Tự tạo, KHÔNG commit (ANTHROPIC_API_KEY từ Tuần 4)
-├── .env.example                       ← CHƯA CÓ
+├── .env                               ← ĐÃ CÓ (gitignored): user tự dán ANTHROPIC_API_KEY, KHÔNG commit
+├── .env.example                       ← ĐÃ CÓ: mẫu .env
 ├── Dockerfile                         ← ĐÃ CÓ: có 2 lỗi đã biết (xem Known Issues)
 ├── .dockerignore                      ← CHƯA CÓ: tạo Tuần 7 (loại .env, .venv, dữ liệu)
 ├── docker-compose.yml                 ← CHƯA CÓ: tạo ở Tuần 7 (app + Qdrant)
@@ -377,9 +377,13 @@ Thay "bậc thang RAG thường → cổng → agent" (2026-10-19). **Bỏ cổn
   **Đã chọn 2026-10-26** → [docs/corpus.md](docs/corpus.md): 10 Andrew Ng (EN) + 5 thầy
   Thân Quang Khoát + 5 Gà AI (VI), ~3.8 giờ, cùng 4 chủ đề (loss, gradient descent, hồi quy
   tuyến tính, overfitting/regularization). Tất cả **caption auto**, không giấy phép mở
-  (ghi nguồn trong README). Video Gà AI có thể bị YouTube trả tên tiếng Anh (lồng tiếng tự động).
-- **YouTube chặn IP khi gọi nhiều request liên tiếp** (bị chặn 2026-10-26 khi kiểm tra
-  caption): nạp kho theo đợt nhỏ, đừng chạy script kiểm tra liên tục.
+  (ghi nguồn trong README). **Đã nạp đủ 20 video 2026-10-28** (155 chunk); chủ đề video Andrew Ng
+  đã đối chiếu với transcript. Tên video Gà AI lưu đúng tiếng Việt.
+- **YouTube chặn IP khi gọi nhiều request liên tiếp** (chặn ~2 ngày từ 2026-10-26; 2026-10-28
+  chặn lại sau 10 video dù nghỉ 10s). `extract_many()` nghỉ `youtube_request_delay_s` giữa
+  các video, **dừng cả đợt khi gặp chặn** (`RequestBlocked` / 429), và CLI **bỏ qua video
+  đã nạp** (FR-08, `--force` để nạp lại) → chạy lại cùng lệnh chỉ lấy video còn thiếu.
+  Bị chặn: đổi mạng (4G) hoặc chờ. Đừng chạy script kiểm tra caption liên tục.
 - **Ngân sách API cả giai đoạn 2: $20**, trần chi tiêu đặt trên Console. Ước tính:
   RAG thường ~$0.01/câu, agent ~$0.03–0.06/câu, một lần chạy đủ eval ~$4.
 - **Deploy:** HF Spaces (Docker, free, đủ RAM cho bge-m3) + Qdrant Cloud free. Trên Space,
@@ -452,7 +456,7 @@ Việc deploy khác của Tuần 7:
 ```powershell
 # Setup (một lần)
 uv sync
-# Tạo .env (chưa có .env.example), thêm ANTHROPIC_API_KEY=... (Tuần 4)
+# .env đã có sẵn (copy từ .env.example nếu mất): dán ANTHROPIC_API_KEY=...
 # Tự tạo key, KHÔNG dán key vào chat, KHÔNG commit .env. Đặt trần chi tiêu $20 trên Console.
 
 # Qdrant local — cần Docker Desktop đang chạy (máy đã cài WSL2)
