@@ -20,7 +20,15 @@ class Settings(BaseSettings):
     # ── LLM ───────────────────────────────────────────────────────────────────
     anthropic_api_key: str = ""
     llm_model: str = "claude-sonnet-5"   # pinned — change only intentionally
-    llm_max_tokens: int = 1024
+    llm_effort: str = "low"              # thinking is billed as output; low keeps it short
+    # A cap, not a target: thinking counts against it too, and hitting it
+    # truncates the JSON answer (→ retry → extractive). Billing is for tokens used.
+    llm_max_tokens: int = 8000
+    llm_timeout_s: float = 30.0          # per attempt
+    llm_max_retries: int = 2             # SDK retries 429 / 5xx / connection errors
+    # USD per million tokens for llm_model — used for cost_usd in traces (NFR-03).
+    llm_price_input_per_mtok: float = 2.0
+    llm_price_output_per_mtok: float = 10.0
 
     # ── Embeddings ────────────────────────────────────────────────────────────
     # Default: bge-m3 runs locally, free, multilingual (good for Vietnamese).

@@ -100,16 +100,17 @@ youtube-rag/
 │       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant (vector dense + sparse) + dev CLI
 │       │   ├── sparse.py              ← ĐÃ CÓ: tách âm tiết + vector từ khóa kiểu BM25
 │       │   └── hybrid.py              ← ĐÃ CÓ: dense + sparse + RRF k=60 (FR-09)
-│       ├── generation/                ← TODO Tuần 5 (dự kiến — tên file có thể đổi khi code)
+│       ├── generation/                ← Tuần 5: base/prompt/claude/rag ĐÃ CÓ (#37), còn lại TODO
 │       │   ├── __init__.py
-│       │   ├── base.py                ← interface generate() + kiểu request/result
-│       │   ├── prompt.py              ← đoạn trích (mỗi đoạn một ID) + câu hỏi → prompt
+│       │   ├── base.py                ← ĐÃ CÓ: generate(), Excerpt/AnswerPart/Generation, GenerationError
+│       │   ├── prompt.py              ← ĐÃ CÓ: system prompt, đoạn trích XML có ID, JSON schema, PROMPT_VERSION
 │       │   ├── validator.py           ← guardrail: JSON + ID đoạn có tồn tại (NFR-01)
 │       │   ├── renderer.py            ← ID đoạn → [Tên video @ mm:ss] + link / seek
 │       │   ├── extractive.py          ← khi LLM lỗi: hiện đoạn tìm được + timestamp (NFR-09)
 │       │   ├── trace.py               ← ghi trace JSONL (FR-17)
+│       │   ├── rag.py                 ← ĐÃ CÓ: RAG thường (FR-26) hybrid → generate() + CLI
 │       │   └── providers/
-│       │       └── claude.py          ← provider duy nhất trong SRS
+│       │       └── claude.py          ← ĐÃ CÓ: provider duy nhất; structured outputs + effort
 │       ├── agent/                     ← TODO Tuần 6 (FR-27, FR-18, FR-28)
 │       │   ├── tools.py               ← search_corpus, list_videos, get_segment, get_video_summary
 │       │   └── loop.py                ← vòng lặp agent, giới hạn bước
@@ -125,7 +126,8 @@ youtube-rag/
 │   ├── test_vectorstore.py
 │   ├── test_catalog.py
 │   ├── test_sparse.py
-│   └── test_hybrid.py
+│   ├── test_hybrid.py
+│   └── test_generation.py
 ├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
 │   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
 │   ├── manual_check_captions_available.py
@@ -309,6 +311,14 @@ Có thể dùng Qwen để thử luồng agent không tốn tiền (chậm, khô
 - **Trace JSONL mỗi lần chạy** (FR-17, cả RAG thường lẫn agent): question, config, model,
   prompt_version, các bước (tool, args, latency), tokens, cost_usd, answer, citations (ID).
   Dùng cho NFR-03 (chi phí) và NFR-04 (tái lập).
+
+**Cài đặt (#37, 2026-10-29):** structured outputs (`output_config.format` = JSON schema trong
+`prompt.py`) bắt Claude trả đúng dạng JSON; `output_config.effort = settings.llm_effort`.
+`llm_max_tokens = 8000` là trần (thinking cũng tính vào), không phải lượng dùng — trần thấp
+cắt cụt JSON. SDK tự thử lại 429/5xx/mất mạng (`llm_max_retries`); lỗi còn lại → `GenerationError`.
+`stop_reason == "refusal"` → `GenerationError` ngay, không thử lại. Đoạn trích có thuộc tính
+`video` (tên video) để so sánh giữa các bài, nhưng prompt cấm viết tên/timestamp/URL vào câu trả lời.
+Lệnh thử: `uv run python -m src.youtube_rag.generation.rag "câu hỏi"`.
 
 ### 13. Retrieval mức chunk; citation mức segment là Should (2026-10-05, hạ xuống Should 2026-10-19)
 - **Retrieval ở mức chunk** (~512 token) để có đủ ngữ cảnh khi tìm.
@@ -515,8 +525,9 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
   FR-08 bỏ qua video đã có + `--force`
 - Chọn kho 10–20 video ML/DL Việt + Anh (quyết định 19), nạp vào Qdrant
 - ✅ `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết định 20
-- Generation: `generate()`, prompt, Claude (`effort: low`), guardrail, renderer, extractive, trace
-- Commit dependency `anthropic` **cùng** commit có `providers/claude.py`
+- ✅ Generation: `generate()`, prompt, Claude (`effort: low`) — #37. Còn: guardrail + renderer
+  (#38), extractive (#39), trace (#40)
+- ✅ Dependency `anthropic` commit cùng `providers/claude.py`; gỡ `rank-bm25` (không dùng)
 - `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
 - Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)
 - **Checkpoint: CLI → câu trả lời có [Tên video @ mm:ss] trên kho thật + số baseline**
