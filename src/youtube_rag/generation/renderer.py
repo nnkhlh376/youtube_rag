@@ -43,6 +43,7 @@ class RenderedPart:
 class RenderedAnswer:
     parts: list[RenderedPart]
     insufficient_context: bool
+    notice: str = ""       # shown above the parts, e.g. the extractive fallback's
 
     @property
     def sources(self) -> list[Citation]:
@@ -91,7 +92,8 @@ def to_text(answer: RenderedAnswer) -> str:
     """Terminal form: each part with its citation labels, then the links."""
     if not answer.parts:
         return NOT_ENOUGH_INFO
-    lines = [f"- {p.text} {' '.join(c.label for c in p.citations)}" for p in answer.parts]
+    lines = [answer.notice, ""] if answer.notice else []
+    lines += [f"- {p.text} {' '.join(c.label for c in p.citations)}" for p in answer.parts]
     lines.append("")
     for c in answer.sources:
         where = c.url or f"(local file {c.video_id}, seek to {int(c.start_s)}s)"

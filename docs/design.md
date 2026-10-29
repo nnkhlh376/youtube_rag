@@ -85,7 +85,7 @@ flowchart LR
 | Catalog (SQLite), playlist ingestion | `ingestion/catalog.py` | Built (Week 4) |
 | Hybrid retrieval (sparse + RRF) | `retrieval/sparse.py`, `retrieval/hybrid.py` | Built (Week 5) |
 | Plain RAG answering (`generate()`, prompt, Claude provider), guardrail, renderer | `generation/` | Built (Week 5) |
-| Extractive fallback, tracing | `generation/` | Designed (Week 5) |
+| Extractive fallback, tracing | `generation/extractive.py`, `trace.py` | Built (Week 5) |
 | Evaluation | `eval/` | Designed (Week 5) |
 | Agent (4 tools) | `agent/` | Designed (Week 6) |
 | API + UI | `api/`, Streamlit | Designed (Week 7) |

@@ -100,14 +100,14 @@ youtube-rag/
 │       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant (vector dense + sparse) + dev CLI
 │       │   ├── sparse.py              ← ĐÃ CÓ: tách âm tiết + vector từ khóa kiểu BM25
 │       │   └── hybrid.py              ← ĐÃ CÓ: dense + sparse + RRF k=60 (FR-09)
-│       ├── generation/                ← Tuần 5: đã có tới renderer (#37, #38); extractive/trace TODO
+│       ├── generation/                ← ĐÃ CÓ (Tuần 5, #37–#40): RAG thường hoàn chỉnh
 │       │   ├── __init__.py
 │       │   ├── base.py                ← ĐÃ CÓ: generate(), Excerpt/AnswerPart/Generation, GenerationError
 │       │   ├── prompt.py              ← ĐÃ CÓ: system prompt, đoạn trích XML có ID, JSON schema, PROMPT_VERSION
 │       │   ├── validator.py           ← ĐÃ CÓ: bỏ ID không tồn tại + ý không còn trích dẫn (NFR-01)
 │       │   ├── renderer.py            ← ĐÃ CÓ: ID → Citation [Tên video @ mm:ss] + link &t= / seek
-│       │   ├── extractive.py          ← khi LLM lỗi: hiện đoạn tìm được + timestamp (NFR-09)
-│       │   ├── trace.py               ← ghi trace JSONL (FR-17)
+│       │   ├── extractive.py          ← ĐÃ CÓ: LLM lỗi → hiện đoạn tìm được + trích dẫn (NFR-09)
+│       │   ├── trace.py               ← ĐÃ CÓ: 1 dòng JSONL/câu hỏi → data/traces.jsonl + tổng chi phí
 │       │   ├── rag.py                 ← ĐÃ CÓ: RAG thường (FR-26) hybrid → generate → validate → render + CLI
 │       │   └── providers/
 │       │       └── claude.py          ← ĐÃ CÓ: provider duy nhất; structured outputs + effort
@@ -128,7 +128,9 @@ youtube-rag/
 │   ├── test_sparse.py
 │   ├── test_hybrid.py
 │   ├── test_generation.py
-│   └── test_citations.py
+│   ├── test_citations.py
+│   ├── test_extractive_and_trace.py
+│   └── conftest.py                    ← trace của test ghi vào thư mục tạm
 ├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
 │   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
 │   ├── manual_check_captions_available.py
@@ -321,6 +323,13 @@ cắt cụt JSON. SDK tự thử lại 429/5xx/mất mạng (`llm_max_retries`);
 `video` (tên video) để so sánh giữa các bài, nhưng prompt cấm viết tên/timestamp/URL vào câu trả lời.
 Lệnh thử: `uv run python -m src.youtube_rag.generation.rag "câu hỏi"`.
 
+**Extractive + trace (#39, #40, 2026-10-29):** `rag.answer()` **không bao giờ ném lỗi vì LLM** —
+`GenerationError` → `mode="extractive"` (đoạn tìm được + trích dẫn + dòng thông báo), lý do
+lưu ở `error`. `GenerationError.usage` giữ chi phí của các lần thử đã tốn. `mode`: `llm` |
+`extractive` | `no_hits` (không tìm được gì, không gọi LLM). Mỗi lần gọi ghi 1 dòng vào
+`settings.trace_path`; ghi lỗi chỉ cảnh báo. `retrieve` latency của lần chạy CLI đầu gồm cả
+thời gian nạp bge-m3 (~25s) — eval chạy nhiều câu trong một tiến trình nên chỉ câu đầu bị.
+
 ### 13. Retrieval mức chunk; citation mức segment là Should (2026-10-05, hạ xuống Should 2026-10-19)
 - **Retrieval ở mức chunk** (~512 token) để có đủ ngữ cảnh khi tìm.
 - Citation mặc định trỏ **đầu chunk**. FR-29 (Should) nâng lên **segment**: mỗi segment
@@ -490,6 +499,10 @@ uv run python -m src.youtube_rag.ingestion.catalog     # liệt kê catalog (dat
 uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi"   # hybrid
 uv run python -m src.youtube_rag.retrieval.vectorstore search "câu hỏi" --mode dense   # hoặc sparse
 uv run python -m src.youtube_rag.retrieval.vectorstore info
+
+# Hỏi đáp (RAG thường) + xem tổng chi phí đã tiêu (đọc data/traces.jsonl)
+uv run python -m src.youtube_rag.generation.rag "câu hỏi"
+uv run python -m src.youtube_rag.generation.trace
 uv run python -m src.youtube_rag.retrieval.vectorstore reset   # xóa + tạo lại collection (đổi cấu trúc vector)
 
 # Tests + lint
@@ -527,7 +540,7 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
 - Chọn kho 10–20 video ML/DL Việt + Anh (quyết định 19), nạp vào Qdrant
 - ✅ `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết định 20
 - ✅ Generation: `generate()`, prompt, Claude (`effort: low`) — #37; guardrail + renderer — #38.
-  Còn: extractive (#39), trace (#40)
+  Extractive (#39), trace (#40) — ✅ RAG thường hoàn chỉnh
 - ✅ Dependency `anthropic` commit cùng `providers/claude.py`; gỡ `rank-bm25` (không dùng)
 - `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
 - Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)

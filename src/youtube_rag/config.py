@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     # One SQLite row per video (title, channel, duration, language). data/ is gitignored.
     catalog_path: str = "data/catalog.sqlite"
 
+    # ── Traces ────────────────────────────────────────────────────────────────
+    # One JSON line per answered question (FR-17): config, steps, tokens, cost,
+    # answer. Feeds cost tracking (NFR-03) and reproducibility (NFR-04).
+    trace_path: str = "data/traces.jsonl"
+    trace_enabled: bool = True
+
     # ── Chunking ──────────────────────────────────────────────────────────────
     chunk_size_tokens: int = 512
     chunk_overlap_pct: float = 0.12      # 12 % of chunk_size_tokens
