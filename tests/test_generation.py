@@ -259,15 +259,23 @@ def test_rag_answers_from_retrieved_chunks_in_order(mocker) -> None:
         hybrid, "hybrid_search",
         return_value=[SearchHit(_chunk(3), 0.03), SearchHit(_chunk(7), 0.02)],
     )
-    fake = mocker.patch.object(rag, "generate", return_value="GEN")
+    generation = base.Generation(
+        answer_parts=[AnswerPart("Ridge phạt L2.", [2, 99])],
+        insufficient_context=False, model="m", prompt_version="v", attempts=1,
+    )
+    fake = mocker.patch.object(rag, "generate", return_value=generation)
 
     result = rag.answer("Ridge là gì?", video_ids=["-ya_CVVr59w"])
 
-    assert result.generation == "GEN"
     question, excerpts = fake.call_args.args
     assert question == "Ridge là gì?"
     assert [(e.id, e.chunk.chunk_index) for e in excerpts] == [(1, 3), (2, 7)]
     assert hybrid.hybrid_search.call_args.kwargs["video_ids"] == ["-ya_CVVr59w"]
+    # Guardrail then renderer: the unknown ID 99 is gone, ID 2 is a real link.
+    assert result.validated.dropped_citations == [99]
+    (cited,) = result.answer.parts[0].citations
+    assert cited.label == "[3.3. Hồi quy Ridge @ 04:12]"
+    assert cited.url == "https://www.youtube.com/watch?v=-ya_CVVr59w&t=252s"
 
 
 def test_rag_skips_the_llm_when_nothing_is_retrieved(mocker) -> None:

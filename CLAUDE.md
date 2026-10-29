@@ -100,15 +100,15 @@ youtube-rag/
 │       │   ├── vectorstore.py         ← ĐÃ CÓ: Qdrant (vector dense + sparse) + dev CLI
 │       │   ├── sparse.py              ← ĐÃ CÓ: tách âm tiết + vector từ khóa kiểu BM25
 │       │   └── hybrid.py              ← ĐÃ CÓ: dense + sparse + RRF k=60 (FR-09)
-│       ├── generation/                ← Tuần 5: base/prompt/claude/rag ĐÃ CÓ (#37), còn lại TODO
+│       ├── generation/                ← Tuần 5: đã có tới renderer (#37, #38); extractive/trace TODO
 │       │   ├── __init__.py
 │       │   ├── base.py                ← ĐÃ CÓ: generate(), Excerpt/AnswerPart/Generation, GenerationError
 │       │   ├── prompt.py              ← ĐÃ CÓ: system prompt, đoạn trích XML có ID, JSON schema, PROMPT_VERSION
-│       │   ├── validator.py           ← guardrail: JSON + ID đoạn có tồn tại (NFR-01)
-│       │   ├── renderer.py            ← ID đoạn → [Tên video @ mm:ss] + link / seek
+│       │   ├── validator.py           ← ĐÃ CÓ: bỏ ID không tồn tại + ý không còn trích dẫn (NFR-01)
+│       │   ├── renderer.py            ← ĐÃ CÓ: ID → Citation [Tên video @ mm:ss] + link &t= / seek
 │       │   ├── extractive.py          ← khi LLM lỗi: hiện đoạn tìm được + timestamp (NFR-09)
 │       │   ├── trace.py               ← ghi trace JSONL (FR-17)
-│       │   ├── rag.py                 ← ĐÃ CÓ: RAG thường (FR-26) hybrid → generate() + CLI
+│       │   ├── rag.py                 ← ĐÃ CÓ: RAG thường (FR-26) hybrid → generate → validate → render + CLI
 │       │   └── providers/
 │       │       └── claude.py          ← ĐÃ CÓ: provider duy nhất; structured outputs + effort
 │       ├── agent/                     ← TODO Tuần 6 (FR-27, FR-18, FR-28)
@@ -127,7 +127,8 @@ youtube-rag/
 │   ├── test_catalog.py
 │   ├── test_sparse.py
 │   ├── test_hybrid.py
-│   └── test_generation.py
+│   ├── test_generation.py
+│   └── test_citations.py
 ├── scripts/                           ← kiểm tra thủ công, gọi mạng thật — KHÔNG phải pytest
 │   ├── check_video_captions.py        ← phân loại nhanh video theo caption vi/en + độ dài
 │   ├── manual_check_captions_available.py
@@ -525,8 +526,8 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
   FR-08 bỏ qua video đã có + `--force`
 - Chọn kho 10–20 video ML/DL Việt + Anh (quyết định 19), nạp vào Qdrant
 - ✅ `hybrid.py`: dense + sparse + RRF k=60 (FR-09) — quyết định 20
-- ✅ Generation: `generate()`, prompt, Claude (`effort: low`) — #37. Còn: guardrail + renderer
-  (#38), extractive (#39), trace (#40)
+- ✅ Generation: `generate()`, prompt, Claude (`effort: low`) — #37; guardrail + renderer — #38.
+  Còn: extractive (#39), trace (#40)
 - ✅ Dependency `anthropic` commit cùng `providers/claude.py`; gỡ `rank-bm25` (không dùng)
 - `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
 - Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)
