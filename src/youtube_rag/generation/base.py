@@ -24,7 +24,14 @@ MAX_ATTEMPTS = 2   # first try + one retry for malformed output
 
 
 class GenerationError(RuntimeError):
-    """No usable answer from the LLM; the caller should answer extractively."""
+    """No usable answer from the LLM; the caller should answer extractively.
+
+    *usage* holds what the failed attempts still cost, so traces stay complete.
+    """
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage or Usage()
 
 
 @dataclass
@@ -99,10 +106,16 @@ def generate(question: str, excerpts: list[Excerpt]) -> Generation:
     usage = Usage()
     problem = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        completion = claude.complete(system, user, prompt.ANSWER_SCHEMA)
+        try:
+            completion = claude.complete(system, user, prompt.ANSWER_SCHEMA)
+        except GenerationError as exc:
+            exc.usage = usage + exc.usage   # earlier attempts were still billed
+            raise
         usage += completion.usage
         if completion.stop_reason == "refusal":
-            raise GenerationError("the model declined to answer (stop_reason=refusal)")
+            raise GenerationError(
+                "the model declined to answer (stop_reason=refusal)", usage=usage
+            )
         try:
             parts, insufficient = parse_answer(completion.text)
         except ValueError as exc:
@@ -116,7 +129,9 @@ def generate(question: str, excerpts: list[Excerpt]) -> Generation:
             attempts=attempt,
             usage=usage,
         )
-    raise GenerationError(f"no valid answer after {MAX_ATTEMPTS} attempts: {problem}")
+    raise GenerationError(
+        f"no valid answer after {MAX_ATTEMPTS} attempts: {problem}", usage=usage
+    )
 
 
 def parse_answer(text: str) -> tuple[list[AnswerPart], bool]:

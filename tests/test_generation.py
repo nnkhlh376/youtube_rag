@@ -285,5 +285,25 @@ def test_rag_skips_the_llm_when_nothing_is_retrieved(mocker) -> None:
     result = rag.answer("q")
 
     fake.assert_not_called()
-    assert result.generation.insufficient_context is True
-    assert result.generation.usage.cost_usd == 0
+    assert result.mode == rag.MODE_NO_HITS
+    assert result.answer.insufficient_context is True
+    assert result.usage.cost_usd == 0
+
+
+def test_generate_keeps_the_cost_of_earlier_attempts_when_a_later_one_fails(complete) -> None:
+    complete.side_effect = [
+        _completion("not json", stop_reason="max_tokens"),   # billed: 1000 in / 200 out
+        GenerationError("cannot reach the Anthropic API (network)."),
+    ]
+
+    with pytest.raises(GenerationError) as info:
+        base.generate("q", base.make_excerpts([_chunk()]))
+
+    assert info.value.usage == Usage(1000, 200)
+
+
+def test_refusal_and_exhausted_retries_carry_their_usage(complete) -> None:
+    complete.return_value = _completion("", stop_reason="refusal")
+    with pytest.raises(GenerationError) as info:
+        base.generate("q", base.make_excerpts([_chunk()]))
+    assert info.value.usage == Usage(1000, 200)
