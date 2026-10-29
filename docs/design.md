@@ -84,7 +84,8 @@ flowchart LR
 | Vector store (Qdrant) | `retrieval/vectorstore.py` | Built |
 | Catalog (SQLite), playlist ingestion | `ingestion/catalog.py` | Built (Week 4) |
 | Hybrid retrieval (sparse + RRF) | `retrieval/sparse.py`, `retrieval/hybrid.py` | Built (Week 5) |
-| Plain RAG answering + guardrail + renderer | `generation/` | Designed (Week 5) |
+| Plain RAG answering (`generate()`, prompt, Claude provider) | `generation/` | Built (Week 5) |
+| Guardrail, renderer, extractive fallback, tracing | `generation/` | Designed (Week 5) |
 | Evaluation | `eval/` | Designed (Week 5) |
 | Agent (4 tools) | `agent/` | Designed (Week 6) |
 | API + UI | `api/`, Streamlit | Designed (Week 7) |
