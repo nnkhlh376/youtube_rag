@@ -17,6 +17,7 @@ import logging
 import time
 from dataclasses import dataclass
 
+from src.youtube_rag.config import settings
 from src.youtube_rag.generation import renderer, trace
 from src.youtube_rag.generation.base import (
     Excerpt,
@@ -48,7 +49,7 @@ class RagAnswer:
     generation: Generation | None = None  # the model's raw answer (MODE_LLM only)
     validated: ValidatedAnswer | None = None
     error: str | None = None              # why the LLM failed (MODE_EXTRACTIVE)
-    retrieval_mode: str = "hybrid"
+    retrieval_mode: str = ""
     retrieval_ms: int = 0
     generation_ms: int = 0
 
@@ -56,16 +57,18 @@ class RagAnswer:
 def answer(
     question: str,
     video_ids: list[str] | None = None,
-    retrieval_mode: str = "hybrid",
+    retrieval_mode: str | None = None,
 ) -> RagAnswer:
     """Answer *question* from the corpus, with citations; writes a trace line.
 
     Args:
         video_ids: restrict retrieval to these videos.
-        retrieval_mode: "hybrid", or "dense" / "sparse" for the eval's ablation.
+        retrieval_mode: "dense", "sparse" or "hybrid"; defaults to
+            settings.retrieval_mode.
     """
     from src.youtube_rag.retrieval import hybrid
 
+    retrieval_mode = retrieval_mode or settings.retrieval_mode
     started = time.perf_counter()
     hits = hybrid.hybrid_search(question, video_ids=video_ids, mode=retrieval_mode)
     excerpts = make_excerpts([h.chunk for h in hits])

@@ -122,7 +122,7 @@ def test_trace_records_config_steps_usage_and_answer(retrieval, mocker, isolated
     assert record["mode"] == "llm"
     assert record["error"] is None
     assert record["config"]["prompt_version"] == "rag-v1"
-    assert record["config"]["retrieval_mode"] == "hybrid"
+    assert record["config"]["retrieval_mode"] == rag.settings.retrieval_mode   # the default
     retrieve, generate_step = record["steps"]
     assert [h["chunk_index"] for h in retrieve["hits"]] == [1, 4]
     assert generate_step["attempts"] == 1

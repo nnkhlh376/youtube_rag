@@ -193,13 +193,36 @@ on Vietnamese, 1024-dim normalised vectors, cosine similarity. It also matches
 meaning *across* languages, so a Vietnamese question can find an English
 lecture.
 
-**Hybrid search — Built.** Dense search finds paraphrases and
-cross-language matches; keyword search (BM25-style sparse) finds exact names
-and jargon that embeddings blur. Results are merged with **Reciprocal Rank
-Fusion** (`score = Σ 1/(60 + rank)`), which needs no score normalisation
-between the two systems. Dense and sparse each return 50 candidates.
+**Retrieval: dense by default, hybrid measured — Built.** Dense search finds
+paraphrases and cross-language matches; keyword search (BM25-style sparse)
+finds exact names and jargon that embeddings blur. Hybrid merges the two with
+**Reciprocal Rank Fusion** (`score = Σ 1/(60 + rank)`), which needs no score
+normalisation between the two systems. Dense and sparse each return 50
+candidates. All three modes are built; the default is chosen by the eval.
 
-Two known tensions, both of which the evaluation will measure:
+**What the eval found (Nov 8, 45 answerable questions, `eval/results/retrieval.md`):**
+
+| Mode | Recall@5 | Hit@5 | MRR | Cross-language Recall@5 |
+|---|---|---|---|---|
+| **dense** | **79%** | 91% | 0.74 | **100%** |
+| hybrid | 73% | 87% | 0.73 | 60% |
+| sparse | 64% | 78% | 0.68 | 0% |
+
+Hybrid lost to dense, so **dense is the default** (`settings.retrieval_mode`).
+The cause is visible in single questions. For a Vietnamese question answered
+only by an English lecture, dense ranks the right chunk first, but the keyword
+arm can only match Vietnamese lectures that share words like "gradient
+descent". RRF adds the two rankings, so a wrong chunk at dense rank ~15 and
+keyword rank 1 (≈ 1/75 + 1/61 = 0.030) outranks the right chunk found only by
+dense (1/61 = 0.016), and it drops out of the top 5. Down-weighting the keyword
+arm to 0.7, 0.5 or 0.3 didn't help (71–73%); only removing it did. Within-video
+questions, full of terms like "LASSO" and "MSE", tie at 85% in every mode, so
+keywords bought nothing here either. On a single-language corpus with clean
+captions and rare names, hybrid may well win — which is why it stays in the
+code and in every eval run. The gap is about three questions out of 45, so it
+is re-measured whenever the question set or the corpus changes.
+
+The two tensions behind this result:
 
 - **Speech-recognition errors hurt keyword search.** Whisper heard "Claude" as
   "Clot"; auto captions heard "dev" as "đép". Dense search still matches on
@@ -212,8 +235,9 @@ Two known tensions, both of which the evaluation will measure:
   the hybrid top 3 through words like "is" and "for", while dense alone was
   right. The eval's cross-language category (§9) measures how often this
   happens on the real corpus, where far more English text makes those words
-  common and their IDF low. Fixes, if needed: a stopword list or a lower
-  weight for the sparse ranking.
+  common and their IDF low. (On the real corpus the problem turned out to be
+  term overlap with same-language lectures, not filler words, so a stopword
+  list wouldn't fix it either.)
 
 **How sparse search is stored.** Each Qdrant point carries a named `dense`
 vector and a named `sparse` one. The sparse vector holds saturated term
@@ -436,7 +460,7 @@ prompt (3 chunks) helps both speed and truncation.
 | Build the pipeline and agent harness by hand | LangChain, LlamaIndex, agent frameworks | Every stage visible, testable and debuggable; the point is to understand RAG and agents, not configure them |
 | Agent as the goal, plain RAG built first as baseline | Agent only; plain RAG only; a Week 5 go/no-go gate (used until Oct 25) | Plain RAG shares ~80% of its parts with the agent, so it is nearly free; it makes the agent's gain measurable and keeps a finished product if the agent slips |
 | Local bge-m3 embeddings | OpenAI embeddings | Free, multilingual, cross-language matching, no data leaves the machine |
-| Hybrid dense + sparse + RRF | Dense only | Names and jargon need exact matching; RRF needs no score calibration |
+| Build dense, sparse and hybrid (RRF); default chosen by the eval | Hybrid only (the original plan) | The retrieval eval measured dense ahead of hybrid (79% vs 73% Recall@5) on this bilingual, auto-captioned corpus; keeping all three makes the ablation free and the choice reversible |
 | Sparse vectors in Qdrant, RRF in Python | `rank-bm25` in memory; Qdrant's built-in fusion | One store that deploys as-is to Qdrant Cloud; separate arms make the ablation free |
 | Vietnamese tokenised into syllables | Word segmentation (pyvi, underthesea) | No extra dependency; revisit only if the eval shows Vietnamese keyword misses |
 | Reranker off by default | Always on | Must earn its latency in the eval |
@@ -546,8 +570,8 @@ RAG is on the cut list; if the agent slips, the demo and README use plain RAG.
 
 - ~~Sparse retrieval: in-process BM25 vs. Qdrant sparse vectors; Vietnamese
   tokenization~~ — Qdrant sparse vectors, syllables (§3).
-- Whether the sparse side needs a stopword list or a lower RRF weight for
-  cross-language questions (§3) — decided from the eval.
+- ~~Whether the sparse side needs a stopword list or a lower RRF weight~~ —
+  measured: neither helps; dense is the default (§3).
 - ~~The exact list of corpus videos~~ — chosen Oct 26: see [corpus.md](corpus.md).
 - If segment-level citations are built: one running ID sequence across the
   prompt or per chunk, and de-duplicating segments that appear in two

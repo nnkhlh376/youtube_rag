@@ -1,4 +1,10 @@
-"""Hybrid retrieval: dense (meaning) + sparse (keywords), fused with RRF (FR-09).
+"""Retrieval entry point (FR-09): dense, sparse, or both fused with RRF.
+
+The default mode is settings.retrieval_mode ("dense"): on this corpus the
+retrieval eval measured dense ahead of hybrid (Recall@5 79% vs 73%). Keyword
+matching can't cross languages, and RRF lets a chunk found by both arms outrank
+the right chunk that only dense found — see decision 20 and
+eval/results/retrieval.md. Hybrid and sparse stay available for the ablation.
 
 Each arm returns its own ranked candidates from Qdrant; Reciprocal Rank Fusion
 then scores every chunk by its rank in each list:
@@ -47,7 +53,7 @@ def hybrid_search(
     question: str,
     top_k: int | None = None,
     video_ids: list[str] | None = None,
-    mode: str = "hybrid",
+    mode: str | None = None,
 ) -> list[SearchHit]:
     """The *top_k* chunks most relevant to *question*, best first.
 
@@ -56,12 +62,13 @@ def hybrid_search(
             LLM sees).
         video_ids: restrict the search to these videos (the agent uses this to
             look inside one lecture).
-        mode: "hybrid" (default), or "dense" / "sparse" to run one arm alone.
-            Single-arm hits keep that arm's own score.
+        mode: "dense", "sparse" or "hybrid"; defaults to settings.retrieval_mode.
+            Single-arm hits keep that arm's own score; hybrid hits get the RRF score.
 
     Raises:
         ValueError: unknown *mode*.
     """
+    mode = mode or settings.retrieval_mode
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     top_k = settings.rerank_top_n if top_k is None else top_k

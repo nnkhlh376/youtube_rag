@@ -89,8 +89,21 @@ def arms(mocker):
 
 
 def test_hybrid_search_fuses_both_arms_and_truncates(arms) -> None:
-    hits = hybrid.hybrid_search("ridge là gì", top_k=2)
+    hits = hybrid.hybrid_search("ridge là gì", top_k=2, mode="hybrid")
     assert _names(hits) == ["A", "C"]
+
+
+def test_mode_defaults_to_the_configured_retrieval_mode(arms, mocker) -> None:
+    dense, sparse = arms
+    mocker.patch.object(hybrid.settings, "retrieval_mode", "dense")
+
+    hits = hybrid.hybrid_search("q")
+
+    sparse.assert_not_called()
+    assert _names(hits) == ["A", "B"]
+
+    mocker.patch.object(hybrid.settings, "retrieval_mode", "hybrid")
+    assert _names(hybrid.hybrid_search("q", top_k=2)) == ["A", "C"]
 
 
 def test_hybrid_search_defaults_to_rerank_top_n(arms, mocker) -> None:
@@ -101,7 +114,7 @@ def test_hybrid_search_defaults_to_rerank_top_n(arms, mocker) -> None:
 def test_hybrid_search_passes_video_filter_to_both_arms(arms) -> None:
     dense, sparse = arms
 
-    hybrid.hybrid_search("q", video_ids=["v"])
+    hybrid.hybrid_search("q", video_ids=["v"], mode="hybrid")
 
     assert dense.call_args.kwargs["video_ids"] == ["v"]
     assert sparse.call_args.kwargs["video_ids"] == ["v"]

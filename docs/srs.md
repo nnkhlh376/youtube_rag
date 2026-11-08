@@ -1,6 +1,6 @@
 # SRS – YouTube RAG Agent đa video
 
-Oct 17, 2026 · @Linh — cập nhật Oct 19, 2026 (sửa thiết kế trích dẫn, khuôn eval, lộ trình bậc thang, chốt các câu hỏi mở); Oct 25, 2026 (chốt agentic RAG là mục tiêu, bỏ cổng tuần 5)
+Oct 17, 2026 · @Linh — cập nhật Oct 19, 2026 (sửa thiết kế trích dẫn, khuôn eval, lộ trình bậc thang, chốt các câu hỏi mở); Oct 25, 2026 (chốt agentic RAG là mục tiêu, bỏ cổng tuần 5); Nov 8, 2026 (FR-09: chế độ truy xuất mặc định chọn theo eval → dense)
 
 ## 1. Giới thiệu
 
@@ -14,7 +14,7 @@ YouTube RAG Agent là trợ lý hỏi đáp trên một kho nhiều video YouTub
 
 ### 1.2 Phạm vi
 
-Trong phạm vi: lấy và xử lý transcript, nạp kho video từ playlist, truy xuất hybrid, hỏi đáp RAG thường trên kho, hỏi đáp xuyên nhiều video qua một agent (agentic RAG, mục tiêu chính của sản phẩm), trích dẫn timestamp, bộ eval tự động, API và giao diện tối giản, deploy bản demo. Nạp file video local (mp4…) qua Whisper đã có từ tuần 3 và được giữ ở mức Could.
+Trong phạm vi: lấy và xử lý transcript, nạp kho video từ playlist, truy xuất dense/hybrid, hỏi đáp RAG thường trên kho, hỏi đáp xuyên nhiều video qua một agent (agentic RAG, mục tiêu chính của sản phẩm), trích dẫn timestamp, bộ eval tự động, API và giao diện tối giản, deploy bản demo. Nạp file video local (mp4…) qua Whisper đã có từ tuần 3 và được giữ ở mức Could.
 
 Ngoài phạm vi: đăng nhập và tài khoản người dùng, hệ thống nhiều agent, trả lời bằng kiến thức ngoài kho video, hỏi đáp trên tài liệu PDF.
 
@@ -23,7 +23,7 @@ Ngoài phạm vi: đăng nhập và tài khoản người dùng, hệ thống nh
 | Thuật ngữ | Nghĩa trong tài liệu này |
 | --- | --- |
 | RAG | Truy xuất đoạn văn bản liên quan rồi đưa cho LLM để trả lời dựa trên đó |
-| RAG thường | Pipeline cố định: một lần truy xuất hybrid, một lần gọi LLM. Là baseline của eval và lưới an toàn khi agent chưa xong |
+| RAG thường | Pipeline cố định: một lần truy xuất, một lần gọi LLM. Là baseline của eval và lưới an toàn khi agent chưa xong |
 | Agent | LLM tự quyết định gọi tool nào, mấy lần, trước khi trả lời |
 | Tool | Một hàm agent được phép gọi, ví dụ tìm kiếm trong kho |
 | Harness | Phần khung bao quanh LLM: vòng lặp, tool, giới hạn bước, guardrail, trace |
@@ -122,7 +122,7 @@ Hậu điều kiện: một bản trace của lần chạy được ghi lại (F
 | FR-06 | Nạp kho | Tạo embedding và lưu vào Qdrant kèm video\_id, tiêu đề, start, end | Must |
 | FR-07 | Nạp kho | Lưu catalog metadata cho mỗi video: tiêu đề, kênh, thời lượng, URL, ngôn ngữ | Must |
 | FR-08 | Nạp kho | Nạp lại không trùng lặp: bỏ qua video đã có trong kho; có tùy chọn nạp lại bắt buộc (`--force`) khi đổi cấu trúc dữ liệu | Should |
-| FR-09 | Truy xuất | Truy xuất hybrid (dense + sparse), lọc được theo video; tìm được cả khi câu hỏi và video khác ngôn ngữ | Must |
+| FR-09 | Truy xuất | Truy xuất dense, sparse và hybrid (dense + sparse, gộp bằng RRF); chế độ mặc định chọn theo kết quả eval (hiện là dense, xem 6.4); lọc được theo video; tìm được cả khi câu hỏi và video khác ngôn ngữ | Must |
 | FR-10 | Truy xuất | Xếp hạng lại bằng cross-encoder, bật tắt qua cấu hình | Should |
 | FR-11 | Hỏi đáp | Trả lời câu hỏi về nội dung trong một video | Must |
 | FR-12 | Hỏi đáp | Chỉ ra video nào nói về một chủ đề, dựa trên kết quả tìm kiếm gom theo video (không chỉ dựa vào tóm tắt) | Must |
@@ -139,7 +139,7 @@ Hậu điều kiện: một bản trace của lần chạy được ghi lại (F
 | FR-23 | Giao diện | UI Streamlit hiển thị câu trả lời và link timestamp bấm được | Should |
 | FR-24 | Giao diện | Hội thoại nhiều lượt, nhớ câu hỏi trước | Could |
 | FR-25 | Giao diện | Đăng nhập và tài khoản người dùng | Won't |
-| FR-26 | Hỏi đáp | Hỏi đáp RAG thường: một lần truy xuất hybrid, một lần gọi LLM, trích dẫn qua ID đoạn. Là sản phẩm tối thiểu và baseline của eval | Must |
+| FR-26 | Hỏi đáp | Hỏi đáp RAG thường: một lần truy xuất, một lần gọi LLM, trích dẫn qua ID đoạn. Là sản phẩm tối thiểu và baseline của eval | Must |
 | FR-27 | Hỏi đáp | Agent trả lời câu hỏi bằng 4 tool (mục 5.3) | Must |
 | FR-28 | Nạp kho | Tạo sẵn bản tóm tắt cho mỗi video lúc nạp. Tóm tắt chỉ dùng để định hướng tìm kiếm, không được dùng làm bằng chứng trích dẫn | Must |
 | FR-29 | Hỏi đáp | Trích dẫn tới segment bên trong chunk (thay vì đầu chunk) để link nhảy sát chỗ nói | Should |
@@ -213,7 +213,7 @@ Agent không truy cập kho trực tiếp mà chỉ qua 4 tool. LLM chỉ trả 
 4. Dừng khi LLM trả lời hoặc chạm giới hạn bước (FR-18).
 5. Guardrail kiểm tra mọi ID đoạn trong câu trả lời có thuộc các đoạn đã truy xuất; ID không hợp lệ thì bỏ, ý không còn trích dẫn thì bỏ. Hệ thống dựng `[Tên video @ mm:ss]` và link từ các ID còn lại.
 
-RAG thường dùng chung bước 5 và chung phần dựng trích dẫn; chỉ thay bước 1–4 bằng một lần truy xuất hybrid và một lần gọi LLM. Khi LLM lỗi ở bất kỳ cấu hình nào, hệ thống chuyển sang extractive (NFR-09).
+RAG thường dùng chung bước 5 và chung phần dựng trích dẫn; chỉ thay bước 1–4 bằng một lần truy xuất và một lần gọi LLM. Khi LLM lỗi ở bất kỳ cấu hình nào, hệ thống chuyển sang extractive (NFR-09).
 
 ### 5.3 Tool của agent
 
@@ -273,9 +273,11 @@ Khoảng 50 câu, lưu dạng JSONL trong repo, gồm cả tiếng Việt và ti
 
 ### 6.4 Cấu hình so sánh
 
-1. Baseline: RAG thường, một lần truy xuất hybrid, không agent.
+1. Baseline: RAG thường, một lần truy xuất (chế độ mặc định), không agent.
 2. Agent với 4 tool.
 3. Ablation: chỉ dense so với hybrid; có và không reranker. Đo bằng chỉ số truy xuất nên không tốn chi phí LLM.
+
+Kết quả ablation truy xuất (Nov 8, 2026, 45 câu có đáp án, `eval/results/retrieval.md`): Recall@5 dense 79%, hybrid 73%, sparse 64%; câu chéo ngôn ngữ dense 100%, hybrid 60%, sparse 0%. Vì vậy chế độ mặc định của FR-09 là dense; hybrid và sparse vẫn giữ để đo lại khi bộ câu hỏi hoặc kho thay đổi.
 
 Chỉ so sánh câu trả lời (tốn chi phí) giữa baseline và agent. Ước tính mỗi lần chạy đủ bộ eval khoảng 4 USD; dự kiến chạy đủ 2 lần, các lần sửa code dùng smoke set. Kết quả là một bảng so sánh các cấu hình theo chỉ số ở 6.3, đặt trong README. Một tập con khoảng 10 câu chạy trong pytest chỉ với chỉ số truy xuất, không gọi LLM (FR-21).
 
