@@ -464,22 +464,27 @@ prompt (3 chunks) helps both speed and truncation.
 
 ## 9. Evaluation plan (Week 5)
 
-**Corpus:** 10–20 ML/DL lecture videos in Vietnamese and English, with topics
-that recur across lectures. Preferred: manual captions (accurate citations, no
-Whisper) and an open licence such as MIT OpenCourseWare's CC BY-NC-SA.
+**Corpus:** 20 ML/DL lecture videos in Vietnamese and English, with topics
+that recur across lectures ([corpus.md](corpus.md)). All have auto-generated
+captions only, and two of Khoát's lectures are badly misrecognised ("OLS"
+became "aurelie Square") — a realistic test for keyword search.
 
-**Questions:** about 50, in both languages. Each records its language, type,
-reference answer and the list of spans that contain the answer (empty for
-out-of-corpus questions).
+**Questions:** 50 in `eval/questions.jsonl` (32 Vietnamese, 18 English),
+drafted from the transcripts and hand-checked through `eval/review.md`, which
+links every gold span at the right second. Each records its language, type,
+reference answer and the spans that contain the answer (empty for
+out-of-corpus questions). A gold span is a whole chunk (~1–3 minutes), since
+segment timestamps aren't stored; neighbouring chunks overlap by ~12%, so a
+retrieved chunk counts as a hit when its midpoint falls inside a gold span.
 
-| Type | Share | What correct looks like |
+| Type | Count | What correct looks like |
 |---|---|---|
-| Within one video | ~35% | Right answer, right span cited |
-| Find the video | ~15% | Right video and moment |
-| Compare | ~15% | At least one cited span from each video |
-| Synthesise | ~15% | Points gathered from several videos, each cited |
-| Cross-language | ~10% | Vietnamese question about an English lecture (or vice versa) answered correctly |
-| Out of corpus | ~10% | `insufficient_context`, nothing invented |
+| Within one video | 20 (one per video) | Right answer, right span cited |
+| Find the video | 7 | Right video and moment |
+| Compare | 7 | At least one cited span from each video |
+| Synthesise | 6 | Points gathered from several videos, each cited |
+| Cross-language | 5 | Vietnamese question only an English lecture answers, answered in Vietnamese |
+| Out of corpus | 5 | `insufficient_context`, nothing invented — two are near misses (SGD, random forests) |
 
 **Metrics**
 

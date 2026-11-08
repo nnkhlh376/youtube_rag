@@ -117,7 +117,8 @@ youtube-rag/
 │       └── api/
 │           ├── __init__.py
 │           └── main.py                ← TODO Tuần 7 (FR-22)
-├── eval/                              ← TODO Tuần 5: questions.jsonl (~50 câu) + script chạy eval
+├── eval/                              ← Tuần 5: questions.jsonl (50 câu, #43) + make_review.py →
+│                                         review.md (link mở đúng giây gold); script chạy eval TODO (#44)
 ├── tests/                             ← pytest + pytest-mock, mọi external API đều mock
 │   ├── test_transcript.py
 │   ├── test_cleaner.py
@@ -391,6 +392,17 @@ Thay "bậc thang RAG thường → cổng → agent" (2026-10-19). **Bỏ cổn
   và reranker đo bằng chỉ số này. Chỉ so sánh câu trả lời giữa baseline và agent.
 - FR-21: tập con ~10 câu trong pytest **chỉ dùng chỉ số truy xuất** (pytest không gọi API thật).
 - LLM giám khảo có thể dùng model rẻ hơn; chấm tay 20 câu để kiểm tra giám khảo.
+- **Bộ câu hỏi (#43, 2026-10-29):** 50 câu = trong một video **20 (mỗi video 1 câu, cùng
+  ngôn ngữ với video)**, tìm video 7, so sánh 7, tổng hợp 6, chéo ngôn ngữ 5 (hỏi Việt, chỉ
+  video Andrew Ng trả lời được), ngoài kho 5 (có câu "gần trúng": SGD, random forest).
+  32 vi / 18 en. Smoke = 5 câu có `"smoke": true` (không tách file). Claude soạn từ
+  transcript, user duyệt câu ★ trong `eval/review.md`. `tests/test_eval_questions.py` kiểm tra
+  định dạng + phân bổ (không kiểm tra đáp án đúng).
+- **Gold = khoảng thời gian của cả chunk** (~1–3 phút) vì Qdrant không lưu timestamp từng
+  segment. Chunk liền kề chồng ~12% → khi chấm (#44) tính chunk là trúng nếu **điểm giữa**
+  của chunk nằm trong gold (hoặc chồng ≥ 50%), không phải chỉ cần chạm mép.
+- Phụ đề bài 3.2, 3.3 (thầy Khoát) nhận dạng rất sai ("OLS" → "aurelie Square", "Ridge" →
+  "hồi virus", "regularization" → "garrison") — phép thử thật cho nhánh từ khóa.
 
 ### 19. Kho, ngân sách, deploy (chốt 2026-10-19, SRS 2.3–2.4 và mục 8)
 - **Kho:** 10–20 video bài giảng ML/DL, Việt + Anh, chủ đề lặp giữa các bài. Ưu tiên
@@ -507,7 +519,7 @@ uv run python -m src.youtube_rag.retrieval.vectorstore reset   # xóa + tạo l�
 
 # Tests + lint
 uv run pytest tests/ -v
-uv run ruff check src/ tests/ scripts/
+uv run ruff check src/ tests/ scripts/ eval/
 
 # Kiểm tra thủ công với YouTube thật (không phải pytest)
 uv run python -m scripts.manual_check_captions_available
@@ -542,7 +554,7 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
 - ✅ Generation: `generate()`, prompt, Claude (`effort: low`) — #37; guardrail + renderer — #38.
   Extractive (#39), trace (#40) — ✅ RAG thường hoàn chỉnh
 - ✅ Dependency `anthropic` commit cùng `providers/claude.py`; gỡ `rank-bm25` (không dùng)
-- `eval/questions.jsonl` ~50 câu (quyết định 18), smoke set 5 câu
+- ✅ `eval/questions.jsonl` 50 câu (quyết định 18), smoke set 5 câu — #43, chờ user duyệt
 - Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)
 - **Checkpoint: CLI → câu trả lời có [Tên video @ mm:ss] trên kho thật + số baseline**
 
