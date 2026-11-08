@@ -19,7 +19,7 @@ ML/DL, tiếng Việt + tiếng Anh) → câu trả lời kèm citation **[Tên 
 (clickable, dẫn thẳng đến đúng giây trong video), có bộ eval tự động đi kèm.
 
 **Mục tiêu là agentic RAG** (chốt 2026-10-25, quyết định 17): **agent 4 tool** tự quyết
-tìm gì, tìm mấy lần. Xây **RAG thường** trước (một lần truy xuất hybrid, một lần gọi
+tìm gì, tìm mấy lần. Xây **RAG thường** trước (một lần truy xuất, một lần gọi
 LLM): dùng chung ~80% thành phần với agent, là baseline của eval, và là lưới an toàn —
 trường hợp xấu nhất vẫn có sản phẩm hoàn chỉnh có eval.
 
@@ -156,7 +156,7 @@ Import: `from src.youtube_rag.config import settings`.
 | Embedding | `bge-m3` (local) | Free, multilingual, so nghĩa xuyên Việt–Anh |
 | Vector DB | Qdrant 1.19 (local) / Qdrant Cloud free (deploy) | Hybrid search native |
 | Catalog | SQLite | Metadata + tóm tắt mỗi video, không cần server riêng |
-| Retrieval | Dense + sparse (BM25) + RRF | Hybrid tốt hơn dense-only, đặc biệt với tên riêng, thuật ngữ |
+| Retrieval | **Dense mặc định**; sparse (BM25) và hybrid (RRF) vẫn có | Eval 2026-11-08: dense 79% Recall@5 > hybrid 73% (quyết định 20) |
 | Reranker | Cross-encoder (TẮT mặc định) | `use_reranker=False` — FR-10, Should |
 | API | FastAPI | Async, Pydantic validation |
 | UI | Streamlit | Nhanh nhất để ship |
@@ -434,6 +434,13 @@ Thay "bậc thang RAG thường → cổng → agent" (2026-10-19). **Bỏ cổn
 - **RRF trong Python** (`hybrid.rrf_fuse`), không dùng fusion của Qdrant: eval cần chạy riêng
   từng nhánh (`mode="dense" | "sparse" | "hybrid"`). Mỗi nhánh lấy 50 ứng viên, trả `rerank_top_n`.
 - `video_ids` lọc theo danh sách video — tool `search_corpus` của agent dùng cái này.
+- **Mặc định = dense (chốt 2026-11-08, user duyệt)** — `settings.retrieval_mode`, theo eval
+  (`eval/results/retrieval.md`, 45 câu): Recall@5 **dense 79% · hybrid 73% · sparse 64%**;
+  chéo ngôn ngữ dense 100% · hybrid 60% · sparse 0%. Lý do: câu hỏi Việt chỉ khớp từ khóa
+  với video Việt, và RRF cộng điểm cho đoạn có ở **cả hai** danh sách — đoạn sai (dense hạng
+  ~15 + sparse hạng 1 ≈ 0.030) vượt đoạn đúng chỉ dense tìm ra (hạng 1 ≈ 0.016); ví dụ q41.
+  Giảm trọng số nhánh sparse (0.7/0.5/0.3) không cứu được (71–73%). Hybrid/sparse giữ lại cho
+  ablation; đo lại sau khi duyệt câu ★ và khi làm agent — đổi lại chỉ cần sửa 1 dòng config.
 
 ---
 
@@ -463,7 +470,8 @@ Việc deploy khác của Tuần 7:
 - **Lỗi nhận dạng giọng nói làm hại BM25.** Whisper nghe "Claude" thành "Clot", caption
   auto nghe "dev" thành "đép". Dense search vẫn tìm đúng (so nghĩa), nhưng BM25 so từ
   khóa chính xác sẽ trượt. Có thể dùng `whisper_prompt` để gợi ý từ vựng.
-- **Hybrid có thể kém hơn dense với câu chéo ngôn ngữ.** RRF tính theo thứ hạng: đoạn đứng
+- ~~**Hybrid có thể kém hơn dense với câu chéo ngôn ngữ.**~~ Đã đo (2026-11-08): đúng vậy →
+  mặc định chuyển sang dense (quyết định 20). Ghi chú cũ: RRF tính theo thứ hạng: đoạn đứng
   đầu nhánh sparse vẫn được cộng đủ điểm hạng 1 dù chỉ khớp từ đệm. Thử trên 3 video
   (2026-10-26): câu hỏi tiếng Anh về video tiếng Việt kéo lời bài hát Rick Astley vào top 3
   qua các từ "is", "for"; dense thì đúng. Trên kho thật nhiều tiếng Anh hơn nên IDF của
@@ -555,7 +563,9 @@ Lần đầu chạy embedder sẽ tải bge-m3 (~2GB) vào `~/.cache/huggingface
   Extractive (#39), trace (#40) — ✅ RAG thường hoàn chỉnh
 - ✅ Dependency `anthropic` commit cùng `providers/claude.py`; gỡ `rank-bm25` (không dùng)
 - ✅ `eval/questions.jsonl` 50 câu (quyết định 18), smoke set 5 câu — #43, chờ user duyệt
-- Script chạy eval một lệnh (FR-19), bảng kết quả; ablation dense/hybrid (miễn phí)
+- ✅ Script eval truy xuất một lệnh (`uv run python -m eval.run_eval`, $0) + ablation
+  dense/sparse/hybrid → mặc định dense (#44 phần 1). Còn: chấm câu trả lời (trích dẫn, từ
+  chối đúng, giám khảo LLM, chi phí/độ trễ)
 - **Checkpoint: CLI → câu trả lời có [Tên video @ mm:ss] trên kho thật + số baseline**
 
 ### Tuần 6 — Agent + so sánh

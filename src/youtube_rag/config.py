@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     chunk_overlap_pct: float = 0.12      # 12 % of chunk_size_tokens
 
     # ── Retrieval ─────────────────────────────────────────────────────────────
+    # "dense" (bge-m3) | "sparse" (BM25-style keywords) | "hybrid" (both, fused by RRF).
+    # Dense is the default because it won the retrieval eval (eval/results/retrieval.md,
+    # 2026-11-08): Recall@5 79% vs hybrid 73% vs sparse 64%. Keyword matching can't
+    # cross languages and trips on auto-caption errors, and RRF lets chunks found by
+    # both arms outrank the right chunk found only by dense (decision 20).
+    retrieval_mode: str = "dense"
     # Hybrid = dense (bge-m3) + sparse (BM25-style), merged by rank with RRF.
     dense_top_k: int = 50                # candidates from each arm before fusion
     sparse_top_k: int = 50

@@ -379,7 +379,7 @@ def _index_batch(batch: BatchResult) -> bool:
     return not failed
 
 
-def _cli_search(question: str, mode: str = "hybrid", top_k: int = 5) -> None:
+def _cli_search(question: str, mode: str | None = None, top_k: int = 5) -> None:
     from src.youtube_rag.retrieval import hybrid
 
     hits = hybrid.hybrid_search(question, top_k=top_k, mode=mode)
@@ -387,7 +387,7 @@ def _cli_search(question: str, mode: str = "hybrid", top_k: int = 5) -> None:
         print("No results — is anything indexed yet? Try the 'ingest' command.")
         return
 
-    print(f"mode={mode}")
+    print(f"mode={mode or settings.retrieval_mode}")
 
     for rank, hit in enumerate(hits, start=1):
         c = hit.chunk
@@ -429,7 +429,7 @@ if __name__ == "__main__":
     elif command == "ingest-file" and len(args) >= 2:
         _index_transcript(transcript.extract_file(args[1]))
     elif command == "search" and len(args) >= 2:
-        mode = args[args.index("--mode") + 1] if "--mode" in args[:-1] else "hybrid"
+        mode = args[args.index("--mode") + 1] if "--mode" in args[:-1] else None
         _cli_search(args[1], mode=mode)
     elif command == "reset":
         create_collection(recreate=True)

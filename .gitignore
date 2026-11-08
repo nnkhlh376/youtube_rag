@@ -15,7 +15,8 @@ data/
 *.wav
 *.m4a
 qdrant_storage/
-eval/results/
+# eval: full-set results are committed; smoke runs are throwaway
+eval/results/*-smoke.*
 .env
 
 # IDE / OS
