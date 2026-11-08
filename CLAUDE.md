@@ -80,7 +80,7 @@ youtube-rag/
 ├── Dockerfile                         ← ĐÃ CÓ: có 2 lỗi đã biết (xem Known Issues)
 ├── .dockerignore                      ← CHƯA CÓ: tạo Tuần 7 (loại .env, .venv, dữ liệu)
 ├── docker-compose.yml                 ← CHƯA CÓ: tạo ở Tuần 7 (app + Qdrant)
-├── README.md                          ← ĐÃ CÓ: skeleton, lỗi thời (ghi "Week 1"), viết lại Tuần 7
+├── README.md                          ← ĐÃ CÓ (viết lại 2026-11-08): ví dụ, bảng eval, sơ đồ, quick start; cập nhật khi có agent/demo
 ├── docs/
 │   ├── srs.md                         ← ĐÃ CÓ: bản chuẩn về phạm vi (tiếng Việt)
 │   ├── design.md                      ← ĐÃ CÓ: design doc cho người đọc (tiếng Anh)

@@ -96,7 +96,7 @@ be tested, measured and debugged on its own.
 
 ---
 
-## 3. Ingestion — Built (playlist + catalog: Designed)
+## 3. Ingestion — Built
 
 ### 3.1 Getting a transcript
 
@@ -254,7 +254,7 @@ candidates, but it is off by default; it has to earn its latency in the eval.
 
 ---
 
-## 5. Answering — Designed (Week 5)
+## 5. Answering — Built (Week 5)
 
 ### 5.1 The contract: the LLM never writes a source
 
@@ -486,7 +486,7 @@ prompt (3 chunks) helps both speed and truncation.
 
 ---
 
-## 9. Evaluation plan (Week 5)
+## 9. Evaluation (Week 5: question set and retrieval benchmark built)
 
 **Corpus:** 20 ML/DL lecture videos in Vietnamese and English, with topics
 that recur across lectures ([corpus.md](corpus.md)). All have auto-generated
