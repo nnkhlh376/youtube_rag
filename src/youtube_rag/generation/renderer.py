@@ -93,7 +93,10 @@ def to_text(answer: RenderedAnswer) -> str:
     if not answer.parts:
         return NOT_ENOUGH_INFO
     lines = [answer.notice, ""] if answer.notice else []
-    lines += [f"- {p.text} {' '.join(c.label for c in p.citations)}" for p in answer.parts]
+    for p in answer.parts:
+        # A part can span lines (a $$...$$ equation, a list); indent them under its bullet.
+        text = p.text.strip().replace("\n", "\n  ")
+        lines.append(f"- {text} {' '.join(c.label for c in p.citations)}")
     lines.append("")
     for c in answer.sources:
         where = c.url or f"(local file {c.video_id}, seek to {int(c.start_s)}s)"

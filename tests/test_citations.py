@@ -144,6 +144,15 @@ def test_to_text_shows_labels_then_links() -> None:
     assert "[3.3. Hồi quy Ridge @ 04:12] https://www.youtube.com/watch?v=-ya_CVVr59w&t=252s" in text
 
 
+def test_to_text_indents_a_multi_line_part_under_its_bullet() -> None:
+    v = validate(_generation(("Hàm chi phí:\n$$J = \\frac{1}{2m}\\sum e^2$$\n", [1])), EXCERPTS)
+
+    lines = renderer.to_text(renderer.render(v, EXCERPTS)).splitlines()
+
+    assert lines[0] == "- Hàm chi phí:"
+    assert lines[1] == "  $$J = \\frac{1}{2m}\\sum e^2$$ [3.3. Hồi quy Ridge @ 04:12]"
+
+
 def test_to_text_of_an_empty_answer_says_not_enough_information() -> None:
     v = validate(_generation(insufficient=True), EXCERPTS)
     assert renderer.to_text(renderer.render(v, EXCERPTS)) == renderer.NOT_ENOUGH_INFO
