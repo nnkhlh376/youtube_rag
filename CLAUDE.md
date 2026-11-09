@@ -324,6 +324,14 @@ cắt cụt JSON. SDK tự thử lại 429/5xx/mất mạng (`llm_max_retries`);
 `video` (tên video) để so sánh giữa các bài, nhưng prompt cấm viết tên/timestamp/URL vào câu trả lời.
 Lệnh thử: `uv run python -m src.youtube_rag.generation.rag "câu hỏi"`.
 
+**Prompt `rag-v2` (2026-11-09, user duyệt):** v1 trả lời đúng nhưng cụt, công thức viết
+thành chữ. v2 dặn giải thích đầy đủ (định nghĩa → lập luận → trực giác → ví dụ) và viết
+**LaTeX** (`$...$`, `$$...$$`) cho công thức **giảng viên đọc thành lời**; công thức chỉ nằm
+trên slide ("công thức này") thì mô tả bằng lời, **không tự dựng lại** (bản nháp đầu tự thêm
+$\frac{\lambda}{2m}\sum w_j^2$ không có trong transcript → đã siết). Hợp đồng trích dẫn giữ
+nguyên. Smoke: output ~300 → ~700 token, ~$0.01 → ~$0.015/câu. Terminal in LaTeX thô;
+hiển thị đẹp khi có Streamlit (`st.markdown` vẽ `$...$`, Tuần 7).
+
 **Extractive + trace (#39, #40, 2026-10-29):** `rag.answer()` **không bao giờ ném lỗi vì LLM** —
 `GenerationError` → `mode="extractive"` (đoạn tìm được + trích dẫn + dòng thông báo), lý do
 lưu ở `error`. `GenerationError.usage` giữ chi phí của các lần thử đã tốn. `mode`: `llm` |
